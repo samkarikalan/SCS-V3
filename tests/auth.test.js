@@ -103,3 +103,17 @@ test('Shared roster preserves V2 player details, Singles entries and unique Doub
  app.editGroupTeam(st,0,null);assert.equal(app.groupRosterComplete(st),false);
  app.applyGroupRoster(st,roster.slice(1));assert.deepEqual(st.pool,['B','C','D']);
 });
+
+test('Home preserves editable local draft on duplicate server identity but never overrides online progress',async()=>{
+ const app=await import('../app.js?draftmerge');
+ const parent={id:'p',club_id:'c',format:'group',status:'draft',_scsLocalOnly:true,state:app.groupParentState('p','Demo2',2)};
+ const child={id:'e',club_id:'c',format:'group',status:'draft',_scsLocalOnly:true,state:app.groupEventState('e',parent.state,'M1',2)};
+ parent.state.events=[{id:'e',title:'M1'}];
+ const remote={...parent,_scsLocalOnly:undefined,state:{...parent.state,events:[]}};
+ const remoteChild={...child,_scsLocalOnly:undefined};
+ assert.deepEqual(app.mergeTournamentDrafts([remote,remoteChild],[parent,child]),[parent,child]);
+ assert.deepEqual(app.mergeTournamentDrafts([{...remote,status:'live'}],[parent,child]),[{...remote,status:'live'}]);
+ assert.deepEqual(app.mergeTournamentDrafts([remote,{...remoteChild,status:'live'}],[parent,child]),[remote,{...remoteChild,status:'live'}]);
+ assert.deepEqual(app.mergeTournamentDrafts([remote],[]),[remote]);
+ assert.deepEqual(app.mergeTournamentDrafts([],[parent,child]),[parent,child]);
+});
