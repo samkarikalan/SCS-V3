@@ -205,3 +205,18 @@ html body #scsTournamentAccessChoice.scs-soft-entry .scs-entry-icon{width:32px;h
 #groupPrepareEvents .scs-team-event-row{display:flex;align-items:center;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--sport-card);color:var(--text)}
 #groupPrepareEvents .scs-team-event-details{display:flex;flex-direction:column;gap:5px}
 #groupPrepareEvents small{color:var(--muted)}
+
+/* Group step 1: V2 player and team card classes, shared theme tokens. */
+#groupPrepareEvents .scs-team-event-row{width:100%;text-align:left;justify-content:space-between;font:inherit;cursor:pointer}
+.scs-roster-stack{display:grid;gap:12px}
+.scs-roster-stack .scs-team-event-row,.scs-roster-stack .scs-tm-pool{width:100%;border:1px solid var(--border);border-radius:12px;background:var(--sport-card);color:var(--text);padding:14px;text-align:left;font:inherit}
+.scs-roster-stack .scs-team-event-row:disabled{opacity:.48}
+.scs-roster-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.scs-roster-action{min-height:40px;padding:6px 10px;color:var(--sport-accent);background:transparent;border:1px solid var(--border);border-radius:8px;font:inherit}
+.scs-main-create-page .scs-gt-player,.scs-main-create-page .scs-tm-compact-team{padding:12px 0;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;justify-content:space-between}
+.scs-main-create-page .scs-tm-compact-team{align-items:stretch;display:grid}
+.scs-main-create-page .scs-api-select-row{justify-content:flex-start;cursor:pointer;min-height:48px}
+.scs-main-create-page .scs-player-selection-check{width:22px;height:22px;accent-color:var(--sport-selected);flex:none}
+.scs-api-select-content{display:grid;gap:4px}.scs-api-select-content small{color:var(--muted)}
+#groupPickerClub:not([hidden]){display:block;width:100%;min-height:48px;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px;font:inherit;margin:8px 0}
+.scs-main-create-page .scs-gt-primary:disabled{opacity:.45}

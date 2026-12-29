@@ -72,7 +72,7 @@ test('Group draft creation is local, PIN requests scoped, duplicate names reject
   if(d.action==='status')result={enabled:true,configured:cfg,adminConfigured:cfg,authorized:!!d.accessToken};
   if(d.action==='set'){assert.ok(!cfg);if(!d.state._scsMainTournament)assert.ok(d.accessToken);pins.set(d.eventId,d.password);result={enabled:true};}
   if(d.action==='unlock'){assert.equal(pins.get(d.eventId),d.password);result={enabled:true,admin:d.state._scsMainTournament,accessToken:'grant-'+d.eventId,ttlMs:60000};}
- }else throw Error('Unexpected request');
+ }else if(new URL(url).pathname==='/v2/tournament/roster'){assert.equal(d.currentClub,'c');assert.equal(d.userAccountId,'u');assert.equal(d.sessionToken,'mock');result=d.op==='list'?{parent:{id:'c'},clubs:[{id:'sub',name:'Sub-event'}]}:d.op==='players'?{rows:[{club_id:'sub',player_id:'p1',nickname:'A'}]}:null;}else throw Error('Unexpected request');
  return new Response(JSON.stringify(result),{status:200});};
  await app.signInPassword('tournaments','user','mock');app.selectClub('tournaments','c');const ctx=app.context('tournaments');
  const parent=await app.createGroupTournament(ctx,{name:'Group Test',courts:2,pin:'1234',confirm:'1234'});assert.equal(parent._scsLocalOnly,true);
@@ -80,5 +80,26 @@ test('Group draft creation is local, PIN requests scoped, duplicate names reject
  assert.equal(result.state.events.length,1);const rows=await app.readLocalDrafts(ctx);assert.equal(rows.length,2);assert.equal(rows[1].state.config.knockouts,0);
  assert.equal(rows[1].state.playersPerEntry,1);assert.ok(!JSON.stringify(rows).includes('5678'));assert.equal((await app.readLocalDrafts({...ctx,clubId:'other'})).length,0);
  await assert.rejects(app.createGroupTournament(ctx,{name:' group test ',courts:2,pin:'1234',confirm:'1234'}),/already used/);
+ const directories=await Promise.all([app.rosterRequest(ctx,'list'),app.rosterRequest(ctx,'list')]);assert.equal(directories[0].clubs[0].id,'sub');assert.deepEqual(directories[0],directories[1]);assert.equal((await app.rosterRequest(ctx,'players',{parentId:'c',clubId:'sub'})).rows[0].nickname,'A');assert.equal(calls.filter(([url])=>url.endsWith('/v2/tournament/roster')).length,2);
+ const child=rows[1];const details=[{playerId:'p1',player:'A',subClubId:'sub'},{playerId:'p2',player:'B',subClubId:'sub'}];
+ const saved=await app.updateGroupDraft(ctx,parent,child.id,st=>app.applyGroupRoster(st,details));assert.deepEqual(saved.state.teamDrafts,[['A'],['B']]);assert.equal(app.groupRosterComplete(saved.state),true);
+ const recovered=await app.readLocalDrafts(ctx);assert.equal(recovered[0].state.events[0].teams,2);assert.deepEqual(recovered[1].state.pool,['A','B']);
+ await assert.rejects(app.updateGroupDraft(ctx,parent,'unknown',()=>{}),/unstarted local/);
+ await assert.rejects(app.updateGroupDraft({...ctx,clubId:'other'},parent,child.id,()=>{}),/changed/);
  assert.equal(calls.filter(x=>x[1]==='set').length,2);assert.ok(calls.every(([url])=>!url.includes('/store/post')));
+});
+
+test('Shared roster preserves V2 player details, Singles entries and unique Doubles teams',async()=>{
+ const app=await import('../app.js?roster');
+ const club={id:'sub',name:'Sub-event'};
+ const roster=app.rosterDetails([{club_id:'sub',player_id:'1',nickname:'A',players:{gender:'f',level:3}},{club_id:'sub',player_id:'1',nickname:'A'},{club_id:'other',nickname:'X'},{club_id:'sub',player_id:'2',nickname:'B'},{club_id:'sub',player_id:'3',nickname:'C'},{club_id:'sub',player_id:'4',nickname:'D'}],club);
+ assert.equal(roster.length,4);assert.equal(roster[0].gender,'Female');assert.equal(roster[0].level,3);
+ const st=app.groupEventState('e',app.groupParentState('t','Event',2),'Doubles',2);
+ app.applyGroupRoster(st,roster);assert.equal(app.groupRosterComplete(st),false);
+ app.editGroupTeam(st,null,['A','B']);assert.throws(()=>app.editGroupTeam(st,null,['A','C']),/available/);
+ app.editGroupTeam(st,null,['C','D']);assert.equal(app.groupRosterComplete(st),true);
+ assert.throws(()=>app.applyGroupRoster(st,roster.slice(1)),/Remove the affected team/);
+ assert.throws(()=>app.applyGroupRoster(st,[...roster,{...roster[0],playerId:'5'}]),/same nickname/);
+ app.editGroupTeam(st,0,null);assert.equal(app.groupRosterComplete(st),false);
+ app.applyGroupRoster(st,roster.slice(1));assert.deepEqual(st.pool,['B','C','D']);
 });
