@@ -444,15 +444,17 @@ export function rosterDetails(rows,club){
 }
 const playerKey=p=>p.playerId?'id:'+p.playerId:'name:'+p.subClubId+':'+normalizedName(p.player);
 export function applyGroupRoster(st,details){
+ const before=JSON.stringify(st.teamDrafts);
  const byId=new Map(),names=new Set();
  for(const p of details){const name=normalizedName(p.player),key=playerKey(p);if(!name)throw Error('Player name is empty.');if(byId.has(key))continue;if(names.has(name))throw Error('Two players have the same nickname. Use distinct nicknames in Players Manager.');names.add(name);byId.set(key,p);}
  const selected=[...byId.values()],pool=selected.map(p=>p.player);
  if(st.playersPerEntry===1&&pool.length>64)throw Error('Maximum 64 Singles players.');
  if(st.playersPerEntry===2&&st.teamDrafts.some(t=>t.some(p=>!pool.includes(p))))throw Error('Remove the affected team before removing its players.');
  st.selectedPlayerDetails=selected;st.pool=pool;if(st.playersPerEntry===1)st.teamDrafts=pool.map(p=>[p]);
- delete st.groupUserApprovals;
+ invalidateRosterApproval(st,before);
 }
 export function editGroupTeam(st,index,players){
+ const before=JSON.stringify(st.teamDrafts);
  if(st.playersPerEntry!==2)throw Error('Singles does not need teams.');
  if(index!==null&&(!Number.isInteger(index)||index<0||index>=st.teamDrafts.length))throw Error('Team no longer exists.');
  if(players===null){if(index===null)throw Error('Choose a team.');st.teamDrafts.splice(index,1);}
@@ -460,15 +462,39 @@ export function editGroupTeam(st,index,players){
   if(players.length!==2||new Set(players).size!==2||players.some(p=>!st.pool.includes(p)||st.teamDrafts.some((t,i)=>i!==index&&t.includes(p))))throw Error('Select exactly two available players.');
   if(index===null){if(st.teamDrafts.length>=64)throw Error('Maximum 64 teams.');st.teamDrafts.push([...players]);}else st.teamDrafts[index]=[...players];
  }
- delete st.groupUserApprovals;
+ invalidateRosterApproval(st,before);
 }
 export function groupRosterComplete(st){return st.teamDrafts.length>=2&&st.teamDrafts.every(t=>t.length===st.playersPerEntry&&t.every(p=>st.pool.includes(p)))&&new Set(st.teamDrafts.flat()).size===st.teamDrafts.flat().length;}
+// V2 Group Assist step 2: Group-only setup and the same slot-preservation rule.
+function groupLabel(i){let out='';do{out=String.fromCharCode(65+i%26)+out;i=Math.floor(i/26)-1}while(i>=0);return out}
+function groupSizes(config){return Array.from({length:Number(config.groups)||0},(_,g)=>Number(config.groupSizes?.[g]??config.per)||0);}
+function groupSlotIds(sizes){return sizes.flatMap((size,g)=>Array.from({length:size},(_,t)=>g+':'+t));}
+export function groupSetupStatus({teamDrafts,playersPerEntry,config}){
+ const count=teamDrafts.filter(team=>Array.isArray(team)&&team.length===playersPerEntry&&team.every(name=>String(name||'').trim())).length,groups=Number(config.groups),per=Math.ceil(count/groups),minimum=Math.floor(count/groups),sizes=Number.isInteger(groups)&&groups>0&&groups<=64?Array.from({length:groups},(_,g)=>minimum+(g<count%groups?1:0)):[];
+ let message='';if(count<2)message=playersPerEntry===1?'Select at least 2 players before setting up groups.':'Form at least 2 complete teams before setting up groups.';else if(!Number.isInteger(groups)||groups<1)message='Enter the number of groups to calculate teams per group.';else if(groups>64||minimum<2||per>64)message='Choose groups with at least 2 actual teams each.';
+ const distributionValid=!message;if(distributionValid){const byes=groups*per-count;message=sizes.map((n,g)=>'Group '+groupLabel(g)+': '+n+' teams'+(n<per?' + 1 BYE':'')).join(' · ');if(!byes)message=count+' teams ÷ '+groups+' groups = '+per+' teams per group.';}
+ return {count,per:distributionValid?per:0,sizes:distributionValid?sizes:[],distributionValid,valid:distributionValid,message};
+}
+
+export function confirmGroupSetup(st,groups){
+ if(!groupRosterComplete(st)||st.groupUserApprovals?.[1]!==JSON.stringify(st.teamDrafts))throw Error('Confirm Players and Teams first.');
+ const {teamDrafts,playersPerEntry,assignments}=st,config={...st.config,groups:Number(groups)};
+ const status=groupSetupStatus({...st,config});if(!status.valid)throw Error(status.message);
+ config.per=status.per;config.groupSizes=status.sizes;st.config=config;st.assistPatternReady=true;
+ const expected=groupSlotIds(groupSizes(config)),key=team=>JSON.stringify((team||[]).slice().sort()),preserve=Object.keys(assignments).length===expected.length&&expected.every(k=>Array.isArray(assignments[k])&&assignments[k].length===playersPerEntry)&&JSON.stringify(expected.map(k=>key(assignments[k])).sort())===JSON.stringify(teamDrafts.map(key).sort());
+ if(!preserve){st.assignments={};expected.forEach((slot,i)=>st.assignments[slot]=teamDrafts[i].slice());}
+ st.groupUserApprovals={1:JSON.stringify(teamDrafts),2:JSON.stringify([config.groups,config.per,config.groupSizes])};
+}
+function invalidateRosterApproval(st,before){
+ if(before===JSON.stringify(st.teamDrafts))return;
+ st.assignments={};st.assistPatternReady=false;st.config={...st.config,per:0,groupSizes:[]};delete st.groupUserApprovals;
+}
 export async function updateGroupDraft(ctx,parent,eventId,change){
  requireCurrent(ctx);if(!parent?._scsLocalOnly||!scopeGrant(ctx,parent))throw Error('Reopen Prepare Tournament and confirm the admin PIN.');
  return draftTransaction(ctx,b=>{
   requireCurrent(ctx);if(!scopeGrant(ctx,parent))throw Error('Admin access expired. Reopen Prepare Tournament.');
   const p=b.rows.find(r=>r.id===parent.id&&r.state._scsMainTournament),meta=p?.state.events.find(e=>e.id===eventId),e=b.rows.find(r=>r.id===eventId&&r.state._scsParentTournamentId===p?.state._scsClientTournamentId);
-  if(!meta||!e||!e._scsLocalOnly||e.format!=='group'||e.state.started||e.state.created||e.state.matches.length||Object.keys(e.state.assignments).length)throw Error('Only an unstarted local Group draft can be edited.');
+  if(!meta||!e||!e._scsLocalOnly||e.format!=='group'||e.state.started||e.state.created||e.state.matches.length)throw Error('Only an unstarted local Group draft can be edited.');
   change(e.state);meta.teams=e.state.teamDrafts.length;p.updated_at=e.updated_at=new Date().toISOString();return e;
  });
 }
@@ -476,8 +502,8 @@ function bootWorkspace(){
  const module=document.body.dataset.module,root=id('authOverlay');
  let busy=false,homeGeneration=0,activeTournament=null,entryGeneration=0,activeEvent=null,chooserGeneration=0;
  function screen(name){
-  for(const k of ['authWelcome','authLogin','authSignedIn','scsTournamentManager','scsTournamentAccessChoice','scsTournamentOverview','scs-api-create-overlay','scsGroupPrepare','scsGroupAddEvent','scsGroupAssist','scsGroupRoster','scsGroupPicker'])id(k).hidden=k!==name;
-  root.querySelector('.auth-app-header').hidden=['scsTournamentManager','scsTournamentAccessChoice','scsTournamentOverview','scs-api-create-overlay','scsGroupPrepare','scsGroupAddEvent','scsGroupAssist','scsGroupRoster','scsGroupPicker'].includes(name);
+  for(const k of ['authWelcome','authLogin','authSignedIn','scsTournamentManager','scsTournamentAccessChoice','scsTournamentOverview','scs-api-create-overlay','scsGroupPrepare','scsGroupAddEvent','scsGroupAssist','scsGroupRoster','scsGroupPicker','scsGroupSetup'])id(k).hidden=k!==name;
+  root.querySelector('.auth-app-header').hidden=['scsTournamentManager','scsTournamentAccessChoice','scsTournamentOverview','scs-api-create-overlay','scsGroupPrepare','scsGroupAddEvent','scsGroupAssist','scsGroupRoster','scsGroupPicker','scsGroupSetup'].includes(name);
  }
  function status(text,error=false){const e=id('welcomeStatus');e.textContent=text;e.classList.toggle('auth-error',error);}
  function lock(value){busy=value;for(const e of root.querySelectorAll('button:not(#authHeaderThemeToggle),input,select'))e.disabled=value||e.hasAttribute('data-pending');}
@@ -559,13 +585,29 @@ function bootWorkspace(){
   const host=id('groupAssistSteps');host.replaceChildren();
   const complete=groupRosterComplete(s)&&s.groupUserApprovals?.[1]===JSON.stringify(s.teamDrafts);
   const steps=[s.playersPerEntry===1?'Players':'Players and Teams','Setup Groups','Assign '+(s.playersPerEntry===1?'Players':'Teams')+' to Groups','Sets & Points','Review'];
-  steps.forEach((label,i)=>{const b=action((i+1)+'. '+label+(i===0&&complete?' ✓':''),paintRoster,'scs-shared-assist-step scs-team-event-row');if(i!==0)b.disabled=true;host.append(b);});
+  const groupReady=complete&&s.assistPatternReady&&s.groupUserApprovals?.[2]===JSON.stringify([s.config.groups,s.config.per,s.config.groupSizes]);
+  steps.forEach((label,i)=>{const b=action((i+1)+'. '+label+((i===0&&complete||i===1&&groupReady)?' ✓':''),i===0?paintRoster:paintGroupSetup,'scs-shared-assist-step scs-team-event-row');if(i>1||i===1&&!complete)b.disabled=true;host.append(b);});
   pageStatus('groupAssist','');screen('scsGroupAssist');
  }
  async function saveRoster(change,then=paintRoster,status='groupRoster'){
   if(busy)return;const ctx=context(module),parent=activeTournament,event=activeEvent;busy=true;pageStatus(status,'Saving…');
   try{const saved=await updateGroupDraft(ctx,parent,event.id,change);if(activeEvent!==event)return;activeEvent=saved;then();}
   catch(e){pageStatus(status,e.message);}finally{busy=false;}
+ }
+ function paintGroupSetup(){
+  if(busy)return;
+  const st=activeEvent.state,root=id('scsGroupSetup'),groups=root.querySelector('[data-config="groups"]'),per=root.querySelector('[data-config="per"]'),note=root.querySelector('[data-group-setup-status]'),done=root.querySelector('[data-assist-done="2"]');
+  if(!groupRosterComplete(st)||st.groupUserApprovals?.[1]!==JSON.stringify(st.teamDrafts))return;
+  groups.value=st.config.groups||'';
+  function refreshGroupSetup(){
+   const status=groupSetupStatus({...st,config:{...st.config,groups:Number(groups.value)}});
+   per.disabled=!status.distributionValid;per.value=status.per||'';
+   note.textContent=status.message;note.classList.toggle('is-invalid',!status.valid);done.disabled=!status.valid;
+   root.querySelector('[data-available-entries]').textContent=status.count+(st.playersPerEntry===1?' players available':' formed teams available');
+  }
+  groups.oninput=refreshGroupSetup;
+  done.onclick=()=>saveRoster(s=>confirmGroupSetup(s,Number(groups.value)),paintAssist,'groupSetup');
+  refreshGroupSetup();pageStatus('groupSetup','');screen('scsGroupSetup');
  }
  function paintRoster(){
   const s=activeEvent.state,host=id('groupRosterCards');host.replaceChildren();
@@ -624,7 +666,7 @@ function bootWorkspace(){
   finally{lock(false);}
  }
  async function boot(){
-  try{const response=await fetch('./auth.html?v=Rev3-015');if(!response.ok)throw Error('The sign-in interface could not load.');root.innerHTML=await response.text();root.removeAttribute('aria-busy');bindTheme();
+  try{const response=await fetch('./auth.html?v=Rev3-016');if(!response.ok)throw Error('The sign-in interface could not load.');root.innerHTML=await response.text();root.removeAttribute('aria-busy');bindTheme();
    root.querySelector('[data-scs-sport-brand]').textContent=module==='scoreboard'?'SCS Scoreboard':'SCS Tournaments';
    for(const button of root.querySelectorAll('[data-provider]'))button.onclick=()=>attempt(()=>signInProvider(module,button.dataset.provider,message=>status(message)),'authWelcome');
    id('openLogin').onclick=()=>{screen('authLogin');id('loginEmail').focus();};
@@ -636,7 +678,7 @@ function bootWorkspace(){
  const entry=id('scsTournamentAccessChoice');entry.querySelector('[data-entry-cancel]').onclick=()=>void home();entry.querySelector('[data-entry-overview]').onclick=()=>openOverview();entry.querySelector('[data-entry-admin]').onclick=()=>openOverview('prepare');entry.querySelector('form').onsubmit=e=>e.preventDefault();id('overviewBack').onclick=()=>{if(activeTournament)openTournament(activeTournament);else void home();};
    id('scsHomeNewTournament').onclick=showCreateTournament;
  id('groupCreateBack').onclick=()=>void home();id('groupPrepareBack').onclick=()=>openTournament(activeTournament);id('groupAddEvent').onclick=showCreateEvent;id('groupEventBack').onclick=()=>void paintPrepare(activeTournament);
- id('groupAssistBack').onclick=()=>void paintPrepare(activeTournament);id('groupRosterBack').onclick=()=>{if(!busy)paintAssist();};id('groupPickerBack').onclick=()=>{if(busy)return;++chooserGeneration;paintRoster();};id('groupRosterDone').onclick=()=>saveRoster(st=>{if(!groupRosterComplete(st))throw Error('At least two complete entries are required.');st.groupUserApprovals={1:JSON.stringify(st.teamDrafts)};},paintAssist);
+ id('groupSetupBack').onclick=()=>{if(!busy)paintAssist();};id('groupAssistBack').onclick=()=>void paintPrepare(activeTournament);id('groupRosterBack').onclick=()=>{if(!busy)paintAssist();};id('groupPickerBack').onclick=()=>{if(busy)return;++chooserGeneration;paintRoster();};id('groupRosterDone').onclick=()=>saveRoster(st=>{if(!groupRosterComplete(st))throw Error('At least two complete entries are required.');st.groupUserApprovals={...st.groupUserApprovals,1:JSON.stringify(st.teamDrafts)};},paintAssist);
  const mainForm=id('groupCreateForm'),eventForm=id('groupEventForm');
  mainForm.querySelectorAll('[data-court-step]').forEach(b=>b.onclick=()=>{const n=mainForm.querySelector('[data-main-courts]');n.value=String(Math.max(1,Number(n.value)+Number(b.dataset.courtStep)));});
  mainForm.onsubmit=async e=>{e.preventDefault();if(busy)return;const ctx=context(module),fields={name:mainForm.querySelector('[data-main-name]').value,courts:Number(mainForm.querySelector('[data-main-courts]').value),pin:mainForm.querySelector('[data-main-password]').value,confirm:mainForm.querySelector('[data-main-password-confirm]').value};lock(true);id('mainCreateStatus').textContent='Creating…';try{const row=await createGroupTournament(ctx,fields);mainForm.reset();await paintPrepare(row);}catch(error){id('mainCreateStatus').textContent=error.message;}finally{lock(false);}};

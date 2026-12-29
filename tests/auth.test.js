@@ -86,6 +86,9 @@ test('Group draft creation is local, PIN requests scoped, duplicate names reject
  const recovered=await app.readLocalDrafts(ctx);assert.equal(recovered[0].state.events[0].teams,2);assert.deepEqual(recovered[1].state.pool,['A','B']);
  await assert.rejects(app.updateGroupDraft(ctx,parent,'unknown',()=>{}),/unstarted local/);
  await assert.rejects(app.updateGroupDraft({...ctx,clubId:'other'},parent,child.id,()=>{}),/changed/);
+ await app.updateGroupDraft(ctx,parent,child.id,st=>{st.groupUserApprovals={1:JSON.stringify(st.teamDrafts)};app.confirmGroupSetup(st,1);});
+ const groupSaved=await app.readLocalDrafts(ctx);assert.deepEqual(groupSaved[1].state.assignments,{'0:0':['A'],'0:1':['B']});
+ await app.updateGroupDraft(ctx,parent,child.id,st=>app.confirmGroupSetup(st,1));
  assert.equal(calls.filter(x=>x[1]==='set').length,2);assert.ok(calls.every(([url])=>!url.includes('/store/post')));
 });
 
@@ -116,4 +119,18 @@ test('Home preserves editable local draft on duplicate server identity but never
  assert.deepEqual(app.mergeTournamentDrafts([remote,{...remoteChild,status:'live'}],[parent,child]),[remote,{...remoteChild,status:'live'}]);
  assert.deepEqual(app.mergeTournamentDrafts([remote],[]),[remote]);
  assert.deepEqual(app.mergeTournamentDrafts([],[parent,child]),[parent,child]);
+});
+
+test('V2 Group setup preserves distribution, slots and approval on local draft',async()=>{
+ const app=await import('../app.js?groupsetup');
+ const st=app.groupEventState('e',app.groupParentState('p','Event',2),'Singles',1);
+ app.applyGroupRoster(st,Array.from({length:5},(_,i)=>({playerId:'p'+i,player:'Player '+i,subClubId:'sub'})));
+ st.groupUserApprovals={1:JSON.stringify(st.teamDrafts)};
+ assert.throws(()=>app.confirmGroupSetup(st,3),/at least 2 actual teams/);
+ app.confirmGroupSetup(st,2);
+ assert.deepEqual(st.config.groupSizes,[3,2]);assert.equal(st.config.per,3);assert.equal(Object.keys(st.assignments).length,5);
+ const [x,y]=[st.assignments['0:0'],st.assignments['1:0']];st.assignments['0:0']=y;st.assignments['1:0']=x;
+ app.confirmGroupSetup(st,2);assert.deepEqual(st.assignments['0:0'],y);
+ app.applyGroupRoster(st,st.selectedPlayerDetails.slice(1));assert.deepEqual(st.assignments,{});assert.equal(st.assistPatternReady,false);
+ assert.throws(()=>app.confirmGroupSetup(st,2),/Confirm Players/);
 });
