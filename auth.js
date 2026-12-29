@@ -1,4 +1,4 @@
-import {WORKER,post} from './api.js?v=0.0.3';
+import {WORKER,post} from './api.js?v=0.0.4';
 const states=new Map();
 const key=module=>'scs-v3-session:'+module;
 const validSession=value=>!!value&&typeof value.accountId==='string'&&typeof value.sessionToken==='string'&&value.sessionToken.length>0&&Number(value.expiresAt)>Date.now();

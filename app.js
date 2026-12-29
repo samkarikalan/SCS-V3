@@ -1,10 +1,10 @@
-const VERSION = '0.0.3';
+const VERSION = '0.0.4';
 const shell = document.querySelector('#shell');
 const app = document.querySelector('#app');
 const routes = {
   home: {title:'SCS'},
-  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.3')},
-  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.3')}
+  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.4')},
+  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.4')}
 };
 const themeKey = 'scs-v3-theme';
 const deviceTheme = window.matchMedia('(prefers-color-scheme: dark)');
@@ -34,15 +34,17 @@ applyTheme();
 
 let sequence = 0;
 function routeName() {
-  const key = location.hash.slice(1);
+  const key = location.hash.slice(1).split('/')[0];
   return Object.hasOwn(routes,key) ? key : 'home';
 }
-function header(key) {
-  const title = routes[key].title;
+function header(key,view) {
+  const nested=key==='tournament'&&!!view;
+  const title=nested?(view==='new'?'Create tournament':'Tournament'):routes[key].title;
+  const back=nested?'#tournament':'#home';
   shell.onkeydown = null;
   shell.innerHTML = key === 'home'
     ? '<div class="header-inner"><h1 class="header-title brand">SCS</h1><button class="header-action" id="theme-toggle" type="button"></button></div>'
-    : '<div class="header-inner"><a class="header-action" href="#home" aria-label="Back to home">‹</a><h1 class="header-title">'+title+'</h1><button class="header-action" id="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nav-menu">☰</button></div><nav class="menu" id="nav-menu" hidden aria-label="Navigation"><a href="#home">Home</a><a href="#tournament">Tournament Manager</a><a href="#scoreboard">Scoreboard</a><button id="theme-toggle" type="button"></button></nav>';
+    : '<div class="header-inner"><a class="header-action" href="'+back+'" aria-label="Back">‹</a><h1 class="header-title">'+title+'</h1><button class="header-action" id="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nav-menu">☰</button></div><nav class="menu" id="nav-menu" hidden aria-label="Navigation"><a href="#home">Home</a><a href="#tournament">Tournament Manager</a><a href="#scoreboard">Scoreboard</a><button id="theme-toggle" type="button"></button></nav>';
   shell.querySelector('#theme-toggle')?.addEventListener('click',switchTheme);
   applyTheme();
   const toggle = shell.querySelector('#menu-toggle');
@@ -58,13 +60,13 @@ function home() {
   app.innerHTML = '<h2 class="home-title">Select workspace</h2><div class="module-list"><a class="module-card" href="#tournament"><span class="module-icon" aria-hidden="true">🏆</span><span class="module-copy"><strong>Tournament Manager</strong><small>Set up and conduct tournaments</small></span><span class="chevron" aria-hidden="true">›</span></a><a class="module-card" href="#scoreboard"><span class="module-icon" aria-hidden="true">0–0</span><span class="module-copy"><strong>Scoreboard</strong><small>Score assigned matches</small></span><span class="chevron" aria-hidden="true">›</span></a></div>';
 }
 async function render() {
-  const request = ++sequence, key = routeName();
-  header(key); document.title = key==='home'?'SCS-V3':routes[key].title+' · SCS-V3';
+  const request = ++sequence, key = routeName(), view=key==='tournament'?location.hash.slice(1).split('/')[1]||'':'';
+  header(key,view); document.title = key==='home'?'SCS-V3':routes[key].title+' · SCS-V3';
   if (key==='home') home();
   else {
     app.textContent='Loading…';
     try {
-      const access = await import('./access.js?v=0.0.3');
+      const access = await import('./access.js?v=0.0.4');
       if(request!==sequence)return;
       const rerender=()=>{if(request===sequence)render();};
       const context=await access.requireAccess(app,key,rerender,()=>request===sequence);
@@ -72,7 +74,8 @@ async function render() {
       const module = await routes[key].load();
       if(request!==sequence)return;
       app.replaceChildren();
-      module.render(app,context);
+      await module.render(app,context,{view,isCurrent:()=>request===sequence});
+      if(request!==sequence)return;
       access.accountBar(app,key,context,rerender);
     } catch(error) {
       if(request!==sequence)return;
