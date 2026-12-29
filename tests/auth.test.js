@@ -49,3 +49,36 @@ test('tournament opening validates admin grant and never requests a password wri
  assert.equal(calls.length,4);
  assert.deepEqual(app.tournamentEventRows(row).map(x=>[x.id,x.status,x.available]),[['e1','live',true],['e2','draft',false]]);
 });
+
+test('Group-only creation uses V2 identities and no knockout stage',async()=>{
+ const app=await import('../app.js?groupfirst');
+ const parent=app.groupParentState('t','Open',3);assert.equal(parent._scsMainTournament,true);assert.equal(parent._scsTournamentFormat,'group');assert.equal(parent.courtCount,3);
+ const e=app.groupEventState('e',parent,'Singles',1);assert.equal(e._scsParentTournamentId,'t');assert.equal(e.playersPerEntry,1);assert.deepEqual(e.config,{groups:0,per:0,knockouts:0,top:0,bottom:0});assert.deepEqual(e.matches,[]);
+ assert.throws(()=>app.groupParentState('t','Open',0));assert.throws(()=>app.groupEventState('e',parent,'Invalid',3));
+});
+
+test('Group draft creation is local, PIN requests scoped, duplicate names rejected',async()=>{
+ const app=await import('../app.js?draftflow');
+ const storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ // Minimal transaction double. Real browser IndexedDB verification remains separate.
+ const data=new Map(),db={transaction:()=>{const tx={objectStore:()=>({get:k=>{const r={};queueMicrotask(()=>{r.result=structuredClone(data.get(k));r.onsuccess?.();queueMicrotask(()=>{if(!tx.aborted)tx.oncomplete?.()})});return r},put:v=>data.set(v.key,structuredClone(v))}),abort:()=>{tx.aborted=true;tx.onabort?.()}};return tx}};
+ globalThis.indexedDB={open:()=>{const req={result:db};queueMicrotask(()=>req.onsuccess());return req}};
+ const pins=new Map(),calls=[],expiresAt=Date.now()+3600000,snapshot={profile:{id:'u',nickname:'Manager'},clubs:[{id:'c',name:'Club',created_by:'u'}],memberships:[],managerGrants:[],pending:[]};
+ globalThis.fetch=async(url,opts)=>{const d=JSON.parse(opts.body);calls.push([url,d.action]);let result;
+ if(url.endsWith('/password/login'))result={accountId:'u',sessionToken:'mock',expiresAt,snapshot};
+ else if(url.endsWith('/tournament/store/get'))result=[];
+ else if(url.endsWith('/tournament/access')){
+  assert.equal(d.clubId,'c');const cfg=pins.has(d.eventId);
+  if(d.action==='status')result={enabled:true,configured:cfg,adminConfigured:cfg,authorized:!!d.accessToken};
+  if(d.action==='set'){assert.ok(!cfg);if(!d.state._scsMainTournament)assert.ok(d.accessToken);pins.set(d.eventId,d.password);result={enabled:true};}
+  if(d.action==='unlock'){assert.equal(pins.get(d.eventId),d.password);result={enabled:true,admin:d.state._scsMainTournament,accessToken:'grant-'+d.eventId,ttlMs:60000};}
+ }else throw Error('Unexpected request');
+ return new Response(JSON.stringify(result),{status:200});};
+ await app.signInPassword('tournaments','user','mock');app.selectClub('tournaments','c');const ctx=app.context('tournaments');
+ const parent=await app.createGroupTournament(ctx,{name:'Group Test',courts:2,pin:'1234',confirm:'1234'});assert.equal(parent._scsLocalOnly,true);
+ const result=await app.createGroupEvent(ctx,parent,{name:'M1',playersPerEntry:1,pin:'5678',confirm:'5678'});
+ assert.equal(result.state.events.length,1);const rows=await app.readLocalDrafts(ctx);assert.equal(rows.length,2);assert.equal(rows[1].state.config.knockouts,0);
+ assert.equal(rows[1].state.playersPerEntry,1);assert.ok(!JSON.stringify(rows).includes('5678'));assert.equal((await app.readLocalDrafts({...ctx,clubId:'other'})).length,0);
+ await assert.rejects(app.createGroupTournament(ctx,{name:' group test ',courts:2,pin:'1234',confirm:'1234'}),/already used/);
+ assert.equal(calls.filter(x=>x[1]==='set').length,2);assert.ok(calls.every(([url])=>!url.includes('/store/post')));
+});
