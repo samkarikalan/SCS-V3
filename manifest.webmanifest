@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "SCS-V3",
+  "short_name": "SCS V3",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1f5fa",
+  "theme_color": "#17549b",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

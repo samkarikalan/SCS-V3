@@ -1,0 +1,55 @@
+const VERSION = '0.0.1';
+const shell = document.querySelector('#shell');
+const app = document.querySelector('#app');
+const routes = {
+  home: {title:'SCS'},
+  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.1')},
+  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.1')}
+};
+let sequence = 0;
+function routeName() {
+  const key = location.hash.slice(1);
+  return Object.hasOwn(routes,key) ? key : 'home';
+}
+function header(key) {
+  const title = routes[key].title;
+  shell.onkeydown = null;
+  shell.innerHTML = key === 'home'
+    ? '<div class="header-inner"><h1 class="header-title brand">SCS</h1></div>'
+    : '<div class="header-inner"><a class="header-action" href="#home" aria-label="Back to home">‹</a><h1 class="header-title">'+title+'</h1><button class="header-action" id="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nav-menu">☰</button></div><nav class="menu" id="nav-menu" hidden aria-label="Navigation"><a href="#home">Home</a><a href="#tournament">Tournament Manager</a><a href="#scoreboard">Scoreboard</a></nav>';
+  const toggle = shell.querySelector('#menu-toggle');
+  const menu = shell.querySelector('#nav-menu');
+  if (toggle) {
+    const close = () => { menu.hidden = true; toggle.setAttribute('aria-expanded','false'); };
+    toggle.addEventListener('click',()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden));});
+    menu.addEventListener('click',close);
+    shell.onkeydown=event=>{if(event.key==='Escape'){close();toggle.focus();}};
+  }
+}
+function home() {
+  app.innerHTML = '<h2 class="home-title">Select workspace</h2><div class="module-list"><a class="module-card" href="#tournament"><span class="module-icon" aria-hidden="true">🏆</span><span class="module-copy"><strong>Tournament Manager</strong><small>Set up and conduct tournaments</small></span><span class="chevron" aria-hidden="true">›</span></a><a class="module-card" href="#scoreboard"><span class="module-icon" aria-hidden="true">0–0</span><span class="module-copy"><strong>Scoreboard</strong><small>Score assigned matches</small></span><span class="chevron" aria-hidden="true">›</span></a></div>';
+}
+async function render() {
+  const request = ++sequence, key = routeName();
+  header(key); document.title = key==='home'?'SCS-V3':routes[key].title+' · SCS-V3';
+  if (key==='home') home();
+  else {
+    app.textContent='Loading…';
+    try {
+      const module = await routes[key].load();
+      if(request!==sequence)return;
+      app.replaceChildren();
+      module.render(app);
+    } catch(error) {
+      if(request!==sequence)return;
+      app.textContent='Unable to open this workspace. Return home and try again.';
+      console.error(error);
+    }
+  }
+  app.focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',render);
+render();
+if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.warn),{once:true});
+export {VERSION};
