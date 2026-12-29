@@ -1,0 +1,39 @@
+<!-- Extracted from the V2 authOverlay/authWelcome/authLogin markup; only working sign-in actions. -->
+<header class="auth-app-header" aria-label="SCS">
+  <div class="auth-app-brand">
+    <a href="./" aria-label="SCS home"><img src="scs-icon-192.png" alt="SCS"></a>
+    <span><strong data-scs-sport-brand>SCS</strong><small>scs-app.com</small></span>
+  </div>
+  <div class="auth-app-tools">
+    <button type="button" class="auth-app-tool" id="authHeaderThemeToggle" aria-label="Toggle light and dark mode" title="Toggle theme">☀️</button>
+  </div>
+</header>
+<div id="authWelcome" class="auth-screen">
+  <div class="auth-welcome-brand">
+    <h1>Welcome to SCS</h1>
+    <p>Your all-in-one platform for players, organisers and club managers.</p>
+  </div>
+  <div class="auth-welcome-btns">
+    <button class="auth-btn-line" type="button" data-provider="line"><span class="auth-line-mark" aria-hidden="true">LINE</span><span>Continue with LINE</span></button>
+    <button class="auth-btn-google" type="button" data-provider="google"><img class="auth-google-mark" src="google-g.svg" alt="" aria-hidden="true"><span>Continue with Google</span></button>
+    <button class="auth-btn-secondary" type="button" id="openLogin"><span aria-hidden="true">👤</span> <span>Login with User ID</span></button>
+  </div>
+  <p id="welcomeStatus" class="auth-status" role="status"></p>
+</div>
+<div id="authLogin" class="auth-screen" hidden>
+  <div class="auth-back-row">
+    <button class="auth-back-btn" type="button" id="backLogin" aria-label="Back">&#8249;</button>
+    <span class="auth-screen-title">Login</span>
+  </div>
+  <form class="auth-form" id="loginForm">
+    <div class="auth-field"><label class="auth-label" for="loginEmail">Email or User Name</label><input type="text" id="loginEmail" name="loginEmail" class="auth-input" placeholder="Email or user name" autocapitalize="none" autocomplete="username" required></div>
+    <div class="auth-field"><label class="auth-label" for="loginPassword">Password</label><input type="password" id="loginPassword" name="loginPassword" class="auth-input" placeholder="Password" autocomplete="current-password" required></div>
+    <div id="loginError" class="auth-error" role="alert" hidden></div>
+    <button class="auth-btn-primary" type="submit">Login</button>
+  </form>
+</div>
+<div id="authSignedIn" class="auth-screen" hidden>
+  <div class="auth-welcome-brand"><h1>Signed in</h1><p id="signedInName"></p></div>
+  <div class="auth-welcome-btns"><button id="signOut" type="button" class="auth-btn-secondary">Sign out</button></div>
+  <p class="auth-status" id="signedInStatus">Authentication stage only. Club selection and workspace extraction are pending.</p>
+</div>

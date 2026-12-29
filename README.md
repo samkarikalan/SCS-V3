@@ -1,16 +1,10 @@
-# SCS-V3 — Rev3-007
-Based on the approved SCS-V2 files at commit 86909c041edc11df003623f66007b654b7ce9a8f (Rev2-175). The V3 prototype through 0.0.6 is preserved on the prototype-0.0.6 branch.
+# SCS-V3 · Rev3-008 — selective extraction
+This main branch contains only the first extracted module: existing-account sign-in. It is not yet a working tournament or scoreboard. The previous full V2 baseline is preserved on v2-baseline-007, and the earlier prototype on prototype-0.0.6.
 
-## Application scope
-- /tournaments/ : original V2 Tournament Manager HTML, CSS, and JavaScript.
-- /scoreboard/ : original V2 Scoreboard HTML, CSS, and JavaScript.
-- Root: two-workspace launcher only.
-- No standalone Practice Manager, badminton, or pickleball entry pages. Both sports supported within the retained workspaces.
-- No database migrations, Worker deployment, server changes, or new database.
+## Included
+- Two dedicated entry pages and a two-link launcher.
+- V2 authOverlay/authWelcome/authLogin structure and auth-specific CSS rules, with only referenced theme variables and controls.
+- V2 Google/LINE handoff, existing user-ID/password login, session restore and logout using the existing Worker V2 contract. The previously tested small V3 adapter is reused with unused club-selection functions removed.
+- Exact V2 icon/brand assets for the two PWAs. Light/dark themes and isolated V3 browser session/cache keys.
 
-## Baseline isolation
-V3 browser storage keys use scs-v3 prefixes. Existing V2 localStorage and IndexedDB are left untouched. Service-worker cache names are scoped to the repository path; the cache list no longer includes the omitted practice entry pages.
-Existing V2 session API and Worker are reused. A real V3 login may replace an existing V2 login for the same account/module. Use a suitable test account.
-
-## Next stage
-The shared scripts and non-backup styles used by the retained pages have intentionally been preserved while checking dependencies. Do not delete them wholesale; remove verified unused HTML, JavaScript and CSS in controlled steps and test both themes and workflows. Browser and live authentication tests are not yet completed.
+No Practice Manager, legacy tournament functions, unrelated HTML or unneeded CSS files have been included. Account creation, password recovery, club selection and the next workspace modules remain to be extracted. No server database or Worker changes. A V3 login can replace the same account's V2 workspace session; use a suitable test account. Live OAuth and browser tests are pending.
