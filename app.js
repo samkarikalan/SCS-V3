@@ -263,7 +263,7 @@ export async function loadClubTournaments(ctx,force=false){
   const rows=[],ids=new Set(),limit=200;
   for(let offset=0;offset<20000;offset+=limit){
    const query=new URLSearchParams({club_id:'eq.'+ctx.clubId,status:'in.(draft,live,completed)',select:'*',order:'id.asc',limit:String(limit),offset:String(offset)}).toString();
-   const page=await post('tournaments','/tournament/store/get',{table:'tournaments',query,clubId:ctx.clubId,prefer:'return=representation',userAccountId:ctx.accountId,sessionToken:ctx.sessionToken},15000);
+   const page=await post('tournaments','/v2/tournament/store/get',{table:'tournaments',query,clubId:ctx.clubId,prefer:'return=representation',userAccountId:ctx.accountId,sessionToken:ctx.sessionToken},15000);
    if(!Array.isArray(page)||page.length>limit)throw Error('Invalid tournament list response.');
    for(const row of page){if(!row?.id||String(row.club_id)!==ctx.clubId||!row.state||typeof row.state!=='object'||Array.isArray(row.state)||!['group','knockout','team'].includes(row.format)||!['draft','live','completed'].includes(row.status)||!row.updated_at||ids.has(row.id))throw Error('Invalid or incomplete club tournament record.');ids.add(row.id);rows.push(row);}
    if(page.length<limit){tournamentRows.set(scope,rows);return rows;}
@@ -296,7 +296,7 @@ function accessKey(ctx,row){return JSON.stringify([ctx.accountId,ctx.clubId,ctx.
 async function accessRequest(ctx,row,action,password='',accessToken){
  if(!ctx?.clubId||String(row?.club_id)!==ctx.clubId||!row?.id||!['status','set','unlock'].includes(action))throw Error('Invalid tournament access.');
  editorDevice ||= accessDevice();
- const info=await post('tournaments','/tournament/access',{action,clubId:ctx.clubId,eventId:row.id,state:accessMeta(row.state),parent:row.state._scsParentTournamentId||'',device:editorDevice,userAccountId:ctx.accountId,sessionToken:ctx.sessionToken,accessToken,password},15000);
+ const info=await post('tournaments','/v2/tournament/access',{action,clubId:ctx.clubId,eventId:row.id,state:accessMeta(row.state),parent:row.state._scsParentTournamentId||'',device:editorDevice,userAccountId:ctx.accountId,sessionToken:ctx.sessionToken,accessToken,password},15000);
  if(!info.enabled)throw Error('Tournament password service is unavailable.');
  return info;
 }
@@ -504,7 +504,7 @@ function bootWorkspace(){
   finally{lock(false);}
  }
  async function boot(){
-  try{const response=await fetch('./auth.html?v=Rev3-012');if(!response.ok)throw Error('The sign-in interface could not load.');root.innerHTML=await response.text();root.removeAttribute('aria-busy');bindTheme();
+  try{const response=await fetch('./auth.html?v=Rev3-013');if(!response.ok)throw Error('The sign-in interface could not load.');root.innerHTML=await response.text();root.removeAttribute('aria-busy');bindTheme();
    root.querySelector('[data-scs-sport-brand]').textContent=module==='scoreboard'?'SCS Scoreboard':'SCS Tournaments';
    for(const button of root.querySelectorAll('[data-provider]'))button.onclick=()=>attempt(()=>signInProvider(module,button.dataset.provider,message=>status(message)),'authWelcome');
    id('openLogin').onclick=()=>{screen('authLogin');id('loginEmail').focus();};
