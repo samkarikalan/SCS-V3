@@ -1,11 +1,37 @@
-const VERSION = '0.0.1';
+const VERSION = '0.0.2';
 const shell = document.querySelector('#shell');
 const app = document.querySelector('#app');
 const routes = {
   home: {title:'SCS'},
-  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.1')},
-  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.1')}
+  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.2')},
+  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.2')}
 };
+const themeKey = 'scs-v3-theme';
+const deviceTheme = window.matchMedia('(prefers-color-scheme: dark)');
+let preference = null;
+try { const saved = localStorage.getItem(themeKey); if(saved==='light'||saved==='dark') preference=saved; } catch {}
+function currentTheme(){return preference || (deviceTheme.matches?'dark':'light');}
+function applyTheme(){
+  const theme=currentTheme();
+  document.documentElement.dataset.theme=theme;
+  document.querySelector('meta[name="theme-color"]').content=theme==='dark'?'#12335a':'#17549b';
+  const toggle=shell.querySelector('#theme-toggle');
+  if(toggle){
+    const target=theme==='dark'?'light':'dark';
+    const label='Switch to '+target+' theme';
+    toggle.setAttribute('aria-label',label);
+    toggle.title=label;
+    toggle.textContent=toggle.classList.contains('header-action')?(theme==='dark'?'☀':'☾'):label;
+  }
+}
+function switchTheme(){
+  preference=currentTheme()==='dark'?'light':'dark';
+  try {localStorage.setItem(themeKey,preference);}catch{}
+  applyTheme();
+}
+deviceTheme.addEventListener('change',()=>{if(!preference)applyTheme();});
+applyTheme();
+
 let sequence = 0;
 function routeName() {
   const key = location.hash.slice(1);
@@ -15,8 +41,10 @@ function header(key) {
   const title = routes[key].title;
   shell.onkeydown = null;
   shell.innerHTML = key === 'home'
-    ? '<div class="header-inner"><h1 class="header-title brand">SCS</h1></div>'
-    : '<div class="header-inner"><a class="header-action" href="#home" aria-label="Back to home">‹</a><h1 class="header-title">'+title+'</h1><button class="header-action" id="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nav-menu">☰</button></div><nav class="menu" id="nav-menu" hidden aria-label="Navigation"><a href="#home">Home</a><a href="#tournament">Tournament Manager</a><a href="#scoreboard">Scoreboard</a></nav>';
+    ? '<div class="header-inner"><h1 class="header-title brand">SCS</h1><button class="header-action" id="theme-toggle" type="button"></button></div>'
+    : '<div class="header-inner"><a class="header-action" href="#home" aria-label="Back to home">‹</a><h1 class="header-title">'+title+'</h1><button class="header-action" id="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nav-menu">☰</button></div><nav class="menu" id="nav-menu" hidden aria-label="Navigation"><a href="#home">Home</a><a href="#tournament">Tournament Manager</a><a href="#scoreboard">Scoreboard</a><button id="theme-toggle" type="button"></button></nav>';
+  shell.querySelector('#theme-toggle')?.addEventListener('click',switchTheme);
+  applyTheme();
   const toggle = shell.querySelector('#menu-toggle');
   const menu = shell.querySelector('#nav-menu');
   if (toggle) {

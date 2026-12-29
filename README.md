@@ -14,5 +14,5 @@ Sports Club Scheduler — independent tournament and scoreboard PWA.
 - V2 remains operational and unchanged. V3 development starts disconnected from live tournament data.
 - No credentials or tokens in this repository.
 
-## Version 0.0.1
-Initial application shell with two routes and offline shell caching. Authentication, tournament data, match assignments and scoring are not yet connected or implemented.
+## Version 0.0.2
+Initial application shell with two routes, offline shell caching, and light/dark themes. The first launch follows the device appearance; a manual selection is saved locally. Authentication, tournament data, match assignments and scoring are not yet connected or implemented.
