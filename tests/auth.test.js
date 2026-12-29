@@ -7,3 +7,18 @@ test('existing Worker login, scoped session, deduplicated restore and sign-out',
  const fresh=await import('../auth.js?reload');const [a,b]=await Promise.all([fresh.restore('tournaments'),fresh.restore('tournaments')]);assert.equal(a.accountId,'u1');assert.equal(b.accountId,'u1');assert.equal(calls.length,2);assert.equal(calls[1].headers['X-SCS-App'],'tournaments');
  await fresh.signOut('tournaments');assert.equal(storage.has('scs-v3:extract:session:tournaments'),false);assert.equal(calls.length,3);
 });
+
+test('verified club selection uses snapshot, excludes pending and child clubs, restores selection',async()=>{
+ const storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ const expiresAt=Date.now()+3600000;
+ const snapshot={profile:{id:'u1',nickname:'Member'},clubs:[{id:'owned',name:'Owner',created_by:'u1'},{id:'joined',name:'Joined'},{id:'admin',name:'Admin'},{id:'organiser',name:'Organiser'},{id:'pending',name:'Pending'},{id:'unknown',name:'Unknown'},{id:'child',name:'Child',parent_club_id:'owned'}],memberships:[{club_id:'joined',nickname:'Member'},{club_id:'child'}],managerGrants:[{club_id:'admin',vault_verified:true},{club_id:'organiser',organiser_verified:true}],pending:[{club_id:'pending'}]};
+ let calls=0;globalThis.fetch=async(url)=>{calls++;return new Response(JSON.stringify(url.endsWith('/password/login')?{accountId:'u1',sessionToken:'mock',expiresAt,snapshot}:{valid:true,expiresAt,snapshot}),{status:200});};
+ const auth=await import('../auth.js?clubs');
+ await auth.signInPassword('tournaments','user','mock');
+ assert.deepEqual(auth.availableClubs('tournaments').map(c=>c.id),['admin','joined','owned']);
+ assert.throws(()=>auth.selectClub('tournaments','pending'));assert.throws(()=>auth.selectClub('tournaments','unknown'));
+ auth.selectClub('tournaments','joined');assert.equal(auth.context('tournaments').clubId,'joined');assert.equal(calls,1);
+ const fresh=await import('../auth.js?clubsreload');await fresh.restore('tournaments');assert.equal(fresh.context('tournaments').clubId,'joined');assert.equal(calls,2);
+ await auth.signInPassword('scoreboard','user','mock');assert.deepEqual(auth.availableClubs('scoreboard').map(c=>c.id),['admin','child','joined','organiser','owned']);auth.selectClub('scoreboard','organiser');auth.selectClub('scoreboard',null);assert.equal(auth.context('scoreboard').clubId,null);assert.equal(calls,3);
+ snapshot.memberships=[];const revoked=await import('../auth.js?revoked');await revoked.restore('tournaments');assert.equal(revoked.context('tournaments').clubId,null);assert.equal(calls,4);
+});

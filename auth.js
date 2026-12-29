@@ -1,4 +1,4 @@
-import {WORKER,post} from './api.js?v=Rev3-008';
+import {WORKER,post} from './api.js?v=Rev3-009';
 const states=new Map();
 const key=module=>'scs-v3:extract:session:'+module;
 const validSession=value=>!!value&&typeof value.accountId==='string'&&typeof value.sessionToken==='string'&&value.sessionToken.length>0&&Number(value.expiresAt)>Date.now();
@@ -16,12 +16,14 @@ function acceptSnapshot(module,snapshot){
   const s=state(module);
   if(!snapshotValid(snapshot,s.session?.accountId))throw Error('The club list could not be verified. Please retry.');
   s.snapshot=snapshot;
-  s.checked=true;persist(module);
+  s.checked=true;
+  if(s.session.clubId&&!availableClubs(module).some(c=>c.id===s.session.clubId))delete s.session.clubId;
+  persist(module);
 }
 export function context(module){
   const s=state(module);
   if(!validSession(s.session)||!s.checked||!s.snapshot)return null;
-  return {accountId:s.session.accountId,sessionToken:s.session.sessionToken,expiresAt:s.session.expiresAt,nickname:s.snapshot.profile.nickname||'SCS Member'};
+  return {accountId:s.session.accountId,sessionToken:s.session.sessionToken,expiresAt:s.session.expiresAt,nickname:s.snapshot.profile.nickname||'SCS Member',clubId:s.session.clubId||null};
 }
 async function verify(module){
   const s=state(module),session=s.session;
@@ -39,7 +41,7 @@ export async function restore(module){
   if(s.checked&&validSession(s.session)&&s.snapshot)return context(module);
   if(s.flight)return s.flight;
   if(!s.session){const stored=safeRead(module);if(!validSession(stored)){clear(module);return null;}
-    s.session={accountId:stored.accountId,sessionToken:stored.sessionToken,expiresAt:Number(stored.expiresAt)};}
+    s.session={accountId:stored.accountId,sessionToken:stored.sessionToken,expiresAt:Number(stored.expiresAt),clubId:typeof stored.clubId==='string'?stored.clubId:null};}
   s.flight=verify(module).finally(()=>{s.flight=null;});
   return s.flight;
 }
@@ -90,4 +92,22 @@ export async function signOut(module){
   try{if(validSession(session))await post(module,'/v2/session/logout',{accountId:session.accountId,sessionToken:session.sessionToken});}
   catch(e){error=e;}finally{clear(module);}
   if(error)throw Error('Signed out on this device; the server logout could not be confirmed.');
+}
+
+// Extracted V2 My Clubs permissions; Scoreboard also accepts verified organiser grants.
+export function availableClubs(module){
+ const s=state(module);if(!context(module))return [];
+ const {clubs,memberships,managerGrants}=s.snapshot,id=s.session.accountId;
+ const members=new Map(memberships.map(m=>[String(m.club_id),m]));
+ const grants=new Set(managerGrants.filter(g=>g.vault_verified===true||(module==='scoreboard'&&g.organiser_verified===true)).map(g=>String(g.club_id)));
+ return clubs.filter(c=>c.id&&c.name&&(module==='scoreboard'||!c.parent_club_id)).map(c=>{
+   const cid=String(c.id),member=members.get(cid),owner=String(c.created_by||'')===id,admin=grants.has(cid);
+   return owner||admin||member?{id:cid,name:String(c.name),sport:c.sport,role:owner?'owner':admin?'admin':'member',nickname:member?.nickname||''}:null;
+ }).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));
+}
+export function selectClub(module,clubId){
+ const s=state(module);if(!context(module))throw Error('Sign in again.');
+ if(clubId===null){if(module!=='scoreboard')throw Error('Select a club.');delete s.session.clubId;persist(module);return null;}
+ const club=availableClubs(module).find(c=>c.id===String(clubId));if(!club)throw Error('This club is not available to your account.');
+ s.session.clubId=club.id;persist(module);return club;
 }

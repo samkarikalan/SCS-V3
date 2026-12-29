@@ -32,8 +32,37 @@
     <button class="auth-btn-primary" type="submit">Login</button>
   </form>
 </div>
-<div id="authSignedIn" class="auth-screen" hidden>
-  <div class="auth-welcome-brand"><h1>Signed in</h1><p id="signedInName"></p></div>
-  <div class="auth-welcome-btns"><button id="signOut" type="button" class="auth-btn-secondary">Sign out</button></div>
-  <p class="auth-status" id="signedInStatus">Authentication stage only. Club selection and workspace extraction are pending.</p>
+<div id="authSignedIn" hidden>
+  <section id="joinClubPage" class="page" hidden aria-label="My Clubs">
+    <div class="clubs-page-shell" style="padding:14px;">
+      <section id="clubsAccountCard" class="clubs-account-card" aria-label="Account">
+        <div class="clubs-account-avatar" id="clubsAccountAvatar">U</div>
+        <div class="clubs-account-copy"><strong id="clubsAccountName"></strong><span id="clubsAccountEmail">Signed in</span></div>
+        <button type="button" id="clubsAccountAction" class="clubs-account-action is-logout">Logout</button>
+      </section>
+      <div class="clubs-page-tabs" role="tablist" aria-label="Club lists">
+        <button type="button" id="clubsOwnedTab" class="active" role="tab" aria-selected="true" aria-controls="clubsOwnedPanel">My Clubs</button>
+        <button type="button" id="clubsJoinedTab" role="tab" aria-selected="false" aria-controls="clubsJoinedPanel">Joined Clubs</button>
+      </div>
+      <section id="clubsOwnedPanel" class="clubs-tab-panel" role="tabpanel" aria-labelledby="clubsOwnedTab">
+        <div class="jc-section-title">Clubs I manage</div>
+        <div id="myOwnedClubsListInner"></div>
+      </section>
+      <section id="clubsJoinedPanel" class="clubs-tab-panel" role="tabpanel" aria-labelledby="clubsJoinedTab" hidden>
+        <div id="myClubsList" style="margin-bottom:14px;">
+          <div class="jc-section-title">Clubs</div>
+          <div id="myClubsListInner"></div>
+        </div>
+      </section>
+      <p class="auth-status" id="clubSelectionStatus" role="status"></p>
+    </div>
+  </section>
+  <section id="scsScoreboardAppHome" aria-label="SCS Scoreboard" hidden>
+    <header><h1>SCS Scoreboard</h1><button type="button" data-score-logout>Logout</button></header>
+    <img class="scs-scoreboard-app-icon" src="scoreboard/icon-192.png" alt="">
+    <h2>Score a Match</h2><p>Choose your sport and use the existing scoreboard.</p>
+    <div class="scs-scoreboard-sports" role="group" aria-label="Sport"><button type="button" data-score-sport="badminton">Badminton</button><button type="button" data-score-sport="pickleball">Pickleball</button></div>
+    <label for="scsScoreboardClub">Club <span>(optional)</span></label><select id="scsScoreboardClub"></select>
+    <p class="scs-scoreboard-app-status" role="status">Scoreboard extraction pending.</p>
+  </section>
 </div>
