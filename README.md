@@ -14,7 +14,7 @@ Sports Club Scheduler — independent tournament and scoreboard PWA.
 - V2 remains operational and unchanged. V3 development starts disconnected from live tournament data.
 - No credentials or tokens in this repository.
 
-## Version 0.0.4
+## Version 0.0.5
 Initial application shell with two routes, offline shell caching, and light/dark themes. The first launch follows the device appearance; a manual selection is saved locally. Server tournament data, match assignments and scoring are not yet connected.
 
 ## Authentication (0.0.3)
@@ -23,4 +23,7 @@ Existing Worker V2 Google/LINE handoff, existing-account password login, session
 Run the mocked authentication regression test with `npm test` (no third-party packages required).
 
 ## Tournament Home (0.0.4)
-Create local tournament drafts with name, sport and optional date. Drafts are isolated by authenticated account and selected club in the V3 IndexedDB store. They reopen by ID, have an empty event list, and are not published or synchronized to the server. Event setup and match management are not yet implemented.
+Create local tournament drafts with name, sport and optional date. Drafts are isolated by authenticated account and selected club in the V3 IndexedDB store. They reopen by ID, have an empty event list, and are not published or synchronized to the server. Match management is not yet implemented.
+
+## Event setup (0.0.5)
+Create and edit local draft events with Singles/Doubles, Group, Knockout, or Group + Knockout. Separate one- or three-set rules for active stages. Badminton points/max are editable; pickleball uses the existing V2 target/win-by-two model. Events use UUIDs, unique names per tournament, and a single indexedDB transaction for each save. Players, draw generation and publication are pending.

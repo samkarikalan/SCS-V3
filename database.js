@@ -1,3 +1,4 @@
+import {updateEventDraft} from './event-model.js?v=0.0.5';
 // Local tournament drafts only. This database is separate from V2 browser storage.
 const NAME='scs-v3-local',VERSION=1,STORE='tournaments';
 const sports=new Set(['badminton','pickleball']);
@@ -49,4 +50,23 @@ export async function saveNewTournament(context,input){
   const record=createDraft(context,input);
   await transaction('readwrite',store=>store.add(record));
   return record;
+}
+
+export async function saveEventDraft(context,tournamentId,input,eventId=null){
+ scope(context);const db=await open();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);let result,problem;
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(problem||Error('Event storage could not complete the operation.'));
+  tx.onerror=()=>reject(problem||Error('Event storage failed.'));
+  const get=store.get(tournamentId);
+  get.onsuccess=()=>{
+   try{
+    const parent=get.result;
+    if(!belongsTo(parent,context))throw Error('Tournament is not available for the selected club.');
+    const updated=updateEventDraft(parent,input,{eventId});result=updated.event;
+    store.put(updated.tournament);
+   }catch(error){problem=error;tx.abort();}
+  };
+ });
 }

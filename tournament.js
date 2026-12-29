@@ -1,4 +1,5 @@
-import {listTournaments,getTournament,saveNewTournament} from './database.js?v=0.0.4';
+import {listTournaments,getTournament,saveNewTournament} from './database.js?v=0.0.5';
+import {formatLabels} from './event-model.js?v=0.0.5';
 function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;}
 function section(){return node('section','panel tournament-panel');}
 function link(label,href,kind='primary'){const a=node('a','action action-link '+kind,label);a.href=href;return a;}
@@ -35,18 +36,36 @@ function create(root,context,isCurrent){
     }catch(error){if(isCurrent()){status.textContent=error.message;submit.disabled=false;}}
   });
 }
-async function detail(root,context,id,isCurrent){
+async function detail(root,context,id,sub,isCurrent){
   root.textContent='Opening tournament…';const record=await getTournament(context,id);if(!isCurrent())return;
   if(!record){errorPanel(root,'This local draft is not available for the selected club.');return;}
+  if(sub.length){
+    const eventView=await import('./event-setup.js?v=0.0.5');if(!isCurrent())return;
+    if(sub[0]==='new-event'&&sub.length===1){eventView.renderEventForm(root,context,record,null,isCurrent);return;}
+    if(sub[0]==='event'&&sub[1]){
+      const event=record.events.find(e=>e.id===sub[1]);
+      if(!event){errorPanel(root,'Event not found.');return;}
+      if(sub[2]==='edit')eventView.renderEventForm(root,context,record,event,isCurrent);
+      else eventView.renderEventHome(root,record,event);
+      return;
+    }
+    errorPanel(root,'Page not found.');return;
+  }
   const info=section(),top=node('div','tournament-card-top');top.append(node('h2',null,record.title),badge('Draft'));
   info.append(top,node('p',null,[labelSport(record.sport),dateText(record.date)].filter(Boolean).join(' · ')),node('small','local-note','Saved on this device · Not published'));
-  const events=section();events.append(node('h2',null,'Events'),node('p',null,'No events yet. Event setup is the next development stage.'));
+  const events=section();events.append(node('h2',null,'Events'),link('+ Create event','#tournament/'+encodeURIComponent(record.id)+'/new-event'));
+  if(!record.events.length)events.append(node('p',null,'No events yet.'));
+  for(const event of record.events){
+    const card=node('a','event-card');card.href='#tournament/'+encodeURIComponent(record.id)+'/event/'+encodeURIComponent(event.id);
+    const heading=node('div','tournament-card-top');heading.append(node('strong',null,event.title),badge('Draft'));
+    card.append(heading,node('small','local-note',(event.playersPerEntry===1?'Singles':'Doubles')+' · '+formatLabels[event.format]));events.append(card);
+  }
   root.replaceChildren(info,events);
 }
 export async function render(root,context,{view='',isCurrent=()=>true}={}){
   try{
     if(view==='new')create(root,context,isCurrent);
-    else if(view)await detail(root,context,decodeURIComponent(view),isCurrent);
+    else if(view){const [id,...sub]=view.split('/').map(decodeURIComponent);await detail(root,context,id,sub,isCurrent);}
     else await home(root,context,isCurrent);
   }catch(error){if(isCurrent())errorPanel(root,error.message||'Could not load local tournaments.');}
 }

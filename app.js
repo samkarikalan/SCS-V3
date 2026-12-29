@@ -1,10 +1,10 @@
-const VERSION = '0.0.4';
+const VERSION = '0.0.5';
 const shell = document.querySelector('#shell');
 const app = document.querySelector('#app');
 const routes = {
   home: {title:'SCS'},
-  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.4')},
-  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.4')}
+  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.5')},
+  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.5')}
 };
 const themeKey = 'scs-v3-theme';
 const deviceTheme = window.matchMedia('(prefers-color-scheme: dark)');
@@ -38,9 +38,9 @@ function routeName() {
   return Object.hasOwn(routes,key) ? key : 'home';
 }
 function header(key,view) {
-  const nested=key==='tournament'&&!!view;
-  const title=nested?(view==='new'?'Create tournament':'Tournament'):routes[key].title;
-  const back=nested?'#tournament':'#home';
+  const nested=key==='tournament'&&!!view,parts=view.split('/');
+  const title=nested?(view==='new'?'Create tournament':parts[1]==='new-event'?'Create event':parts[1]==='event'?(parts[3]==='edit'?'Event settings':'Event'):'Tournament'):routes[key].title;
+  const back=nested?(parts[1]==='event'&&parts[3]==='edit'?'#tournament/'+parts.slice(0,3).map(encodeURIComponent).join('/'):parts.length>1?'#tournament/'+encodeURIComponent(parts[0]):'#tournament'):'#home';
   shell.onkeydown = null;
   shell.innerHTML = key === 'home'
     ? '<div class="header-inner"><h1 class="header-title brand">SCS</h1><button class="header-action" id="theme-toggle" type="button"></button></div>'
@@ -60,13 +60,13 @@ function home() {
   app.innerHTML = '<h2 class="home-title">Select workspace</h2><div class="module-list"><a class="module-card" href="#tournament"><span class="module-icon" aria-hidden="true">🏆</span><span class="module-copy"><strong>Tournament Manager</strong><small>Set up and conduct tournaments</small></span><span class="chevron" aria-hidden="true">›</span></a><a class="module-card" href="#scoreboard"><span class="module-icon" aria-hidden="true">0–0</span><span class="module-copy"><strong>Scoreboard</strong><small>Score assigned matches</small></span><span class="chevron" aria-hidden="true">›</span></a></div>';
 }
 async function render() {
-  const request = ++sequence, key = routeName(), view=key==='tournament'?location.hash.slice(1).split('/')[1]||'':'';
+  const request = ++sequence, key = routeName(), view=key==='tournament'?location.hash.slice(1).split('/').slice(1).join('/'):'';
   header(key,view); document.title = key==='home'?'SCS-V3':routes[key].title+' · SCS-V3';
   if (key==='home') home();
   else {
     app.textContent='Loading…';
     try {
-      const access = await import('./access.js?v=0.0.4');
+      const access = await import('./access.js?v=0.0.5');
       if(request!==sequence)return;
       const rerender=()=>{if(request===sequence)render();};
       const context=await access.requireAccess(app,key,rerender,()=>request===sequence);
