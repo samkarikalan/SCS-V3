@@ -1,10 +1,10 @@
-const VERSION = '0.0.2';
+const VERSION = '0.0.3';
 const shell = document.querySelector('#shell');
 const app = document.querySelector('#app');
 const routes = {
   home: {title:'SCS'},
-  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.2')},
-  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.2')}
+  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.3')},
+  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.3')}
 };
 const themeKey = 'scs-v3-theme';
 const deviceTheme = window.matchMedia('(prefers-color-scheme: dark)');
@@ -64,10 +64,16 @@ async function render() {
   else {
     app.textContent='Loading…';
     try {
+      const access = await import('./access.js?v=0.0.3');
+      if(request!==sequence)return;
+      const rerender=()=>{if(request===sequence)render();};
+      const context=await access.requireAccess(app,key,rerender,()=>request===sequence);
+      if(request!==sequence||!context)return;
       const module = await routes[key].load();
       if(request!==sequence)return;
       app.replaceChildren();
-      module.render(app);
+      module.render(app,context);
+      access.accountBar(app,key,context,rerender);
     } catch(error) {
       if(request!==sequence)return;
       app.textContent='Unable to open this workspace. Return home and try again.';

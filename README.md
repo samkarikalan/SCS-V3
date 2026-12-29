@@ -14,5 +14,10 @@ Sports Club Scheduler — independent tournament and scoreboard PWA.
 - V2 remains operational and unchanged. V3 development starts disconnected from live tournament data.
 - No credentials or tokens in this repository.
 
-## Version 0.0.2
-Initial application shell with two routes, offline shell caching, and light/dark themes. The first launch follows the device appearance; a manual selection is saved locally. Authentication, tournament data, match assignments and scoring are not yet connected or implemented.
+## Version 0.0.3
+Initial application shell with two routes, offline shell caching, and light/dark themes. The first launch follows the device appearance; a manual selection is saved locally. Tournament data, match assignments and scoring are not yet connected or implemented.
+
+## Authentication (0.0.3)
+Existing Worker V2 Google/LINE handoff, existing-account password login, session check/logout, and club selection. Uses the existing module headers (tournaments or scoreboard), keeps separate V3 session keys, and retains the verified club snapshot in memory. No membership creation, tournament write or scoreboard operation is implemented. Server-side login may replace an existing session for the same module; test with an appropriate account. Guest scoreboard access is not yet implemented. No live credentials used in development.
+
+Run the mocked authentication regression test with `npm test` (no third-party packages required).
