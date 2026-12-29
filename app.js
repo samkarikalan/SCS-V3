@@ -1,0 +1,339 @@
+// Existing V2 Worker contract. All privileged calls remain server-authorized.
+export const WORKER='https://scs-app-v2.karikalan-indo.workers.dev';
+const allowed=new Set(['tournaments','scoreboard']);
+export async function post(module,path,body,timeout=20000){
+  if(!allowed.has(module)||!path.startsWith('/'))throw Error('Invalid service request.');
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),timeout);
+  try{
+    const response=await fetch(WORKER+path,{method:'POST',headers:{'Content-Type':'application/json','X-SCS-App':module},body:JSON.stringify(body),signal:controller.signal,cache:'no-store'});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||data.error)throw Object.assign(Error(typeof data.error==='string'?data.error:'Service request failed.'),{status:response.status});
+    return data;
+  }catch(error){
+    if(error.name==='AbortError')throw Error('Connection timed out. Please retry.');
+    if(error instanceof TypeError)throw Error('Connection unavailable. Please retry.');
+    throw error;
+  }finally{clearTimeout(timer);}
+}
+
+const states=new Map();
+const key=module=>'scs-v3:extract:session:'+module;
+const validSession=value=>!!value&&typeof value.accountId==='string'&&typeof value.sessionToken==='string'&&value.sessionToken.length>0&&Number(value.expiresAt)>Date.now();
+const safeRead=module=>{try{return JSON.parse(localStorage.getItem(key(module))||'null');}catch{return null;}};
+const state=module=>{if(!states.has(module))states.set(module,{session:null,snapshot:null,checked:false,flight:null});return states.get(module);};
+function persist(module){
+  const s=state(module);
+  try{if(s.session)localStorage.setItem(key(module),JSON.stringify(s.session));else localStorage.removeItem(key(module));}catch{}
+}
+function clear(module){const s=state(module);s.session=null;s.snapshot=null;s.checked=true;persist(module);}
+function snapshotValid(snapshot,id){
+  return snapshot?.profile?.id===id&&['clubs','memberships','managerGrants','pending'].every(k=>Array.isArray(snapshot[k]));
+}
+function acceptSnapshot(module,snapshot){
+  const s=state(module);
+  if(!snapshotValid(snapshot,s.session?.accountId))throw Error('The club list could not be verified. Please retry.');
+  s.snapshot=snapshot;
+  s.checked=true;
+  if(s.session.clubId&&!availableClubs(module).some(c=>c.id===s.session.clubId))delete s.session.clubId;
+  persist(module);
+}
+export function context(module){
+  const s=state(module);
+  if(!validSession(s.session)||!s.checked||!s.snapshot)return null;
+  return {accountId:s.session.accountId,sessionToken:s.session.sessionToken,expiresAt:s.session.expiresAt,nickname:s.snapshot.profile.nickname||'SCS Member',clubId:s.session.clubId||null};
+}
+async function verify(module){
+  const s=state(module),session=s.session;
+  if(!validSession(session)){clear(module);return null;}
+  try{
+    const result=await post(module,'/v2/session/check',{accountId:session.accountId,sessionToken:session.sessionToken,includeClubs:true});
+    if(s.session!==session)return null;
+    if(!result.valid||!(Number(result.expiresAt)>Date.now())){clear(module);return null;}
+    session.expiresAt=Number(result.expiresAt);
+    acceptSnapshot(module,result.snapshot);return context(module);
+  }catch(error){if(s.session!==session)return null;if(error.status===401){clear(module);return null;}throw error;}
+}
+export async function restore(module){
+  const s=state(module);
+  if(s.checked&&validSession(s.session)&&s.snapshot)return context(module);
+  if(s.flight)return s.flight;
+  if(!s.session){const stored=safeRead(module);if(!validSession(stored)){clear(module);return null;}
+    s.session={accountId:stored.accountId,sessionToken:stored.sessionToken,expiresAt:Number(stored.expiresAt),clubId:typeof stored.clubId==='string'?stored.clubId:null};}
+  s.flight=verify(module).finally(()=>{s.flight=null;});
+  return s.flight;
+}
+async function establish(module,data){
+  if(!validSession(data))throw Error('Unable to start the session. Please sign in again.');
+  const s=state(module);
+  s.session={accountId:data.accountId,sessionToken:data.sessionToken,expiresAt:Number(data.expiresAt)};
+  s.snapshot=null;s.checked=false;persist(module);
+  if(snapshotValid(data.snapshot,data.accountId)){acceptSnapshot(module,data.snapshot);return context(module);}
+  return verify(module);
+}
+function randomHex(n){return Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('');}
+function deviceCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>alphabet[v%alphabet.length]).join('');}
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export async function signInProvider(module,provider,onStatus=()=>{}){
+  if(!['google','line'].includes(provider))throw Error('Unsupported sign-in provider.');
+  const popup=window.open('about:blank','_blank');
+  if(!popup)throw Error('Allow pop-ups to sign in, then retry.');
+  popup.opener=null;
+  const id=crypto.randomUUID(),verifier=randomHex(32),code=deviceCode(),expires=Date.now()+600000,base='/auth/'+provider+'/handoff/';
+  try{
+    onStatus('Starting sign-in…');
+    await post(module,base+'create',{id,verifier,deviceCode:code});
+    popup.location.replace(WORKER+'/auth/'+provider+'/start?handoff_id='+encodeURIComponent(id));
+    onStatus('Finish sign-in in the new tab, then return here.');
+    let closedAt=0;
+    while(Date.now()<expires){
+      await delay(1800);
+      if(document.hidden)continue;
+      const response=await post(module,base+'status',{id,verifier});
+      if(response.status==='complete'&&response.ticket){
+        popup.close();
+        const data=await post(module,'/v2/session/login',{ticket:response.ticket});
+        return establish(module,data);
+      }
+      if(response.status!=='pending')break;
+      if(popup.closed){closedAt ||= Date.now();if(Date.now()-closedAt>15000)break;}
+    }
+    throw Error('Sign-in expired or was cancelled. Please retry.');
+  }finally{if(!popup.closed)popup.close();}
+}
+export async function signInPassword(module,id,password){
+  const data=await post(module,'/v2/password/login',{id:id.trim(),password},25000);
+  return establish(module,data);
+}
+export async function signOut(module){
+  const s=state(module),session=s.session||safeRead(module);let error=null;
+  try{if(validSession(session))await post(module,'/v2/session/logout',{accountId:session.accountId,sessionToken:session.sessionToken});}
+  catch(e){error=e;}finally{clear(module);}
+  if(error)throw Error('Signed out on this device; the server logout could not be confirmed.');
+}
+
+// Extracted V2 My Clubs permissions; Scoreboard also accepts verified organiser grants.
+export function availableClubs(module){
+ const s=state(module);if(!context(module))return [];
+ const {clubs,memberships,managerGrants}=s.snapshot,id=s.session.accountId;
+ const members=new Map(memberships.map(m=>[String(m.club_id),m]));
+ const grants=new Set(managerGrants.filter(g=>g.vault_verified===true||(module==='scoreboard'&&g.organiser_verified===true)).map(g=>String(g.club_id)));
+ return clubs.filter(c=>c.id&&c.name&&(module==='scoreboard'||!c.parent_club_id)).map(c=>{
+   const cid=String(c.id),member=members.get(cid),owner=String(c.created_by||'')===id,admin=grants.has(cid);
+   return owner||admin||member?{id:cid,name:String(c.name),sport:c.sport,role:owner?'owner':admin?'admin':'member',nickname:member?.nickname||''}:null;
+ }).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name));
+}
+export function selectClub(module,clubId){
+ const s=state(module);if(!context(module))throw Error('Sign in again.');
+ if(clubId===null){if(module!=='scoreboard')throw Error('Select a club.');delete s.session.clubId;persist(module);return null;}
+ const club=availableClubs(module).find(c=>c.id===String(clubId));if(!club)throw Error('This club is not available to your account.');
+ s.session.clubId=club.id;persist(module);return club;
+}
+
+const themeKey='scs-v3:extract:theme',media=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;let preference=null;try{preference=localStorage.getItem(themeKey);if(!['light','dark'].includes(preference))preference=null;}catch{}
+function mode(){return preference||(media?.matches?'dark':'light');}
+function apply(){const theme=mode();for(const el of [document.documentElement,document.body]){el.classList.toggle('app-light',theme==='light');el.classList.toggle('app-dark',theme==='dark');}for(const button of document.querySelectorAll('[data-theme-toggle],#authHeaderThemeToggle')){button.textContent=theme==='dark'?'☀️':'🌙';button.setAttribute('aria-label','Switch to '+(theme==='dark'?'light':'dark')+' theme');}}
+export function bindTheme(){apply();for(const button of document.querySelectorAll('[data-theme-toggle],#authHeaderThemeToggle'))button.onclick=()=>{preference=mode()==='dark'?'light':'dark';try{localStorage.setItem(themeKey,preference);}catch{}apply();};}
+media?.addEventListener('change',()=>{if(!preference)apply();});
+export function registerShell(){if('serviceWorker' in navigator)navigator.serviceWorker.register(new URL('./sw.js',document.baseURI),{scope:new URL('./',document.baseURI).pathname}).catch(console.warn);}
+const id=x=>document.getElementById(x);
+const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+const sportKey='scs-v3:extract:scoreboard-sport';
+function selectedSport(){try{return localStorage.getItem(sportKey)==='pickleball'?'pickleball':'badminton';}catch{return 'badminton';}}
+function sport(s){document.documentElement.dataset.scsSport=s==='pickleball'?'pickleball':'badminton';}
+export function clearClubView(){delete document.documentElement.dataset.scsSport;}
+export function showClubView(module,ctx,logout,onSelected,onBack){
+ const tour=module==='tournaments';
+ id('joinClubPage').hidden=!tour;id('scsScoreboardAppHome').hidden=tour;
+ if(tour){
+  id('clubsAccountName').textContent=ctx.nickname;
+  id('clubsAccountAvatar').textContent=ctx.nickname.trim().slice(0,2).toUpperCase()||'U';
+  id('clubsAccountAction').onclick=logout;
+  id('clubsBack').hidden=!ctx.clubId;id('clubsBack').onclick=onBack;
+  function tab(name){for(const n of ['Owned','Joined']){const active=n===name;id('clubs'+n+'Tab').classList.toggle('active',active);id('clubs'+n+'Tab').setAttribute('aria-selected',String(active));id('clubs'+n+'Panel').hidden=!active;}}
+  id('clubsOwnedTab').onclick=()=>tab('Owned');id('clubsJoinedTab').onclick=()=>tab('Joined');
+  function render(){
+   const selected=context(module)?.clubId,clubs=availableClubs(module);
+   sport(clubs.find(c=>c.id===selected)?.sport);
+   for(const [host,list,empty] of [[id('myOwnedClubsListInner'),clubs.filter(c=>c.role!=='member'),'You do not manage any clubs yet.'],[id('myClubsListInner'),clubs.filter(c=>c.role==='member'),'No clubs yet.']]){
+    host.replaceChildren();if(!list.length)host.append(node('div','jc-empty',empty));
+    for(const club of list){
+     const active=selected===club.id,row=node('button','jc-club-row jc-club-item'+(active?' jc-selected':''));
+     row.type='button';row.dataset.cid=club.id;row.setAttribute('aria-pressed',String(active));
+     const info=node('div','jc-club-info'),actions=node('div','jc-club-actions');
+     const role=club.role==='owner'?'Club owner':club.role==='admin'?'Club login':'';
+     info.append(node('div','jc-club-name',club.name),node('div','jc-club-nick',[role,club.nickname?'as '+club.nickname:''].filter(Boolean).join(' · ')));
+     actions.append(node('span','jc-club-badge '+(active||club.role!=='member'?'jc-badge-active':'jc-badge-member'),club.role==='owner'?'Owner':club.role==='admin'?'Admin':active?'Active':'Member'));
+     row.append(node('div','jc-club-icon',active?'✓':'›'),info,actions);
+     row.onclick=()=>{try{selectClub(module,club.id);onSelected();}catch(error){id('clubSelectionStatus').textContent=error.message;}};
+     host.append(row);
+    }
+   }
+   id('clubSelectionStatus').textContent=selected?'Club selected.':'Select a club to continue.';
+  }
+  const current=availableClubs(module).find(c=>c.id===ctx.clubId);tab(current?.role==='member'||(!current&&!availableClubs(module).some(c=>c.role!=='member'))?'Joined':'Owned');render();
+ }else{
+  const home=id('scsScoreboardAppHome'),select=id('scsScoreboardClub'),status=home.querySelector('[role="status"]');
+  home.querySelector('[data-score-logout]').onclick=logout;
+  function render(){sport(selectedSport());for(const b of home.querySelectorAll('[data-score-sport]'))b.setAttribute('aria-pressed',String(b.dataset.scoreSport===selectedSport()));
+   select.replaceChildren(new Option('No club — enter player names',''));for(const c of availableClubs(module))select.append(new Option(c.name,c.id));select.value=context(module)?.clubId||'';
+  }
+  select.onchange=()=>{try{selectClub(module,select.value||null);}catch(error){status.textContent=error.message;render();}};
+  for(const b of home.querySelectorAll('[data-score-sport]'))b.onclick=()=>{if(selectedSport()===b.dataset.scoreSport)return;try{selectClub(module,null);localStorage.setItem(sportKey,b.dataset.scoreSport);render();}catch(error){status.textContent=error.message;}};
+  render();
+ }
+}
+
+function scsMyTournamentCompleted(row){
+ const state=row.state||{};
+ return String(row.status||'').toLowerCase()==='completed'||state.status==='completed'||state.completed===true;
+}
+
+// V338: Knockout server rows are leagues. Present one main tournament card
+// per stable parent ID, while retaining the real server IDs for operations.
+function scsMyTournamentStarted(row){
+ const state=row.state||{};
+ if(scsMyTournamentCompleted(row)||row.status==='live'||state.status==='live'||state.live===true||state.started===true||row.started_at||state.startedAt||state.started_at)return true;
+ if(row.format==='team'&&Array.isArray(state.encounters)&&state.encounters.some(e=>(e.matches||[]).some(m=>m.status&&m.status!=='pending')))return true;
+ // Master summaries can retain progress even before an event row is fetched.
+ return Array.isArray(state.events)&&state.events.some(e=>e.live===true||e.started===true||e.status==='live'||e.status==='completed'||e.completed===true||Number(e.completed)>0);
+}
+function scsMyTournamentDisplayStatus(row){
+ if(scsMyTournamentCompleted(row))return 'completed';
+ return scsMyTournamentStarted(row)?'live':row.status||'draft';
+}
+function scsRowTime(row){return Date.parse(row.updated_at||row.created_at)||0;}
+function scsGroupKnockoutTournamentRows(rows){
+ // Only actual parent tournament records belong on My Tournaments.
+ const parents=new Map(),aliases=new Map(),result=[];
+ for(const row of rows){
+  const state=row.state||{};
+  if(state._scsMainTournament!==true)continue;
+  const id=state._scsClientTournamentId||state.id||row.id,key=row.format+':'+id;
+  let parent=parents.get(key);
+  if(!parent){
+   parent={...row,_scsParentClientId:id,_scsLeagueRows:[]};
+   parents.set(key,parent);result.push(parent);
+  }else{
+   const rank=r=>scsMyTournamentCompleted(r)?2:scsMyTournamentStarted(r)?1:0;
+   if(rank(row)>rank(parent)||rank(row)===rank(parent)&&scsRowTime(row)>scsRowTime(parent))
+    Object.assign(parent,row,{_scsParentClientId:id,_scsLeagueRows:[]});
+  }
+  for(const ref of [row.id,state.id,state._scsClientTournamentId])if(ref)aliases.set(String(ref),parent);
+ }
+ for(const row of rows){const state=row.state||{};if(state._scsMainTournament)continue;const ref=state._scsParentTournamentId||state._scsTeamMainId||state._scsKoMainId,parent=ref&&aliases.get(String(ref));if(!parent)continue;parent._scsLeagueRows.push(row);if(new Date(row.updated_at||0)>new Date(parent.updated_at||0))parent.updated_at=row.updated_at;}
+ return result.map(function(row){
+  // A main tournament is Completed only when explicitly marked so.
+  if(scsMyTournamentCompleted(row))return row;
+  const events=(row.state||{}).events;
+  const currentIds=Array.isArray(events)?new Set(events.map(e=>String(e.id||e._scsClientTournamentId||''))):null;
+  const seen=new Set();
+  const children=(row._scsLeagueRows||[]).filter(function(child){
+   const state=child.state||{};
+   const id=String(state._scsGroupEventId||state._scsKoEventId||state._scsClientTournamentId||child.id||'');
+   if(currentIds&&id&&!currentIds.has(id))return false;
+   if(id&&seen.has(id))return false;if(id)seen.add(id);
+   return true;
+  });
+  const started=scsMyTournamentStarted(row)||children.some(scsMyTournamentStarted);
+  return {...row,status:started?'live':row.status||'draft'};
+ });
+}
+
+function scsTournamentCardDate(row,completed){
+ if(row._scsLocalOnly)return {label:'Saved on this device',datetime:''};
+ const finished=completed&&(row.completed_at||(row.state||{}).completedAt||(row.state||{}).completed_at);
+ const value=finished||row.updated_at;if(!value)return {label:'Saved online',datetime:''};
+ const date=new Date(value);if(!Number.isFinite(date.getTime()))return {label:'Saved online',datetime:''};
+ const day=date.toLocaleDateString(undefined,{day:'numeric',month:'short',...(date.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})});
+ const time=date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+ return {label:(finished?'Completed ':'Updated ')+day+' · '+time,datetime:date.toISOString()};
+}
+
+/* The sole startup/navigation controller. No extra membership downloads. */
+export function startupPage(module,session){return !session?'login':module==='scoreboard'?'scoreboard':session.clubId?'home':'clubs';}
+const tournamentFlights=new Map(),tournamentRows=new Map();
+export async function loadClubTournaments(ctx){
+ if(!ctx?.clubId)throw Error('Select a club first.');
+ const scope=JSON.stringify([ctx.accountId,ctx.clubId,ctx.sessionToken]);
+ if(tournamentRows.has(scope))return tournamentRows.get(scope);
+ if(tournamentFlights.has(scope))return tournamentFlights.get(scope);
+ const task=(async()=>{
+  const rows=[],ids=new Set(),limit=200;
+  for(let offset=0;offset<20000;offset+=limit){
+   const query=new URLSearchParams({club_id:'eq.'+ctx.clubId,status:'in.(draft,live,completed)',select:'*',order:'id.asc',limit:String(limit),offset:String(offset)}).toString();
+   const page=await post('tournaments','/tournament/store/get',{table:'tournaments',query,clubId:ctx.clubId,prefer:'return=representation',userAccountId:ctx.accountId,sessionToken:ctx.sessionToken},15000);
+   if(!Array.isArray(page)||page.length>limit)throw Error('Invalid tournament list response.');
+   for(const row of page){if(!row?.id||String(row.club_id)!==ctx.clubId||!row.state||typeof row.state!=='object'||Array.isArray(row.state)||!['group','knockout','team'].includes(row.format)||!['draft','live','completed'].includes(row.status)||!row.updated_at||ids.has(row.id))throw Error('Invalid or incomplete club tournament record.');ids.add(row.id);rows.push(row);}
+   if(page.length<limit){tournamentRows.set(scope,rows);return rows;}
+  }
+  throw Error('Tournament list exceeds download limit.');
+ })().finally(()=>tournamentFlights.delete(scope));
+ tournamentFlights.set(scope,task);return task;
+}
+function scsRefreshHomeLiveTournaments(rows){
+ const grouped={Live:[],Draft:[],Completed:[]};
+ for(const row of scsGroupKnockoutTournamentRows(rows))grouped[scsMyTournamentCompleted(row)?'Completed':scsMyTournamentStarted(row)?'Live':'Draft'].push(row);
+ for(const [label,items] of Object.entries(grouped)){
+  const list=id('scsTournamentHome'+label+'List');id('scsTournamentHome'+label+'Count').textContent=String(items.length);list.replaceChildren();
+  if(!items.length){list.append(node('div','scs-tmgr-empty','No '+label.toLowerCase()+' tournaments.'));continue;}
+  for(const row of items){
+   const tone=label.toLowerCase(),card=node('article','scs-tmgr-tournament-card '+row.format),top=node('header','scs-tm-card-top');
+   top.append(node('small','scs-tm-card-format','TOURNAMENT'),node('span','scs-tm-status scs-tm-status-'+tone,label));
+   const body=node('div','scs-tmgr-tournament-open'),date=scsTournamentCardDate(row,label==='Completed');
+   const time=node('time','scs-tm-card-date',date.label);if(date.datetime)time.dateTime=date.datetime;
+   body.append(node('strong','scs-tm-card-title',row.title||row.state.title||'Tournament'),time);card.append(top,body);list.append(card);
+  }
+ }
+}
+function bootWorkspace(){
+ const module=document.body.dataset.module,root=id('authOverlay');
+ let busy=false,homeGeneration=0;
+ function screen(name){
+  for(const k of ['authWelcome','authLogin','authSignedIn','scsTournamentManager'])id(k).hidden=k!==name;
+  root.querySelector('.auth-app-header').hidden=name==='scsTournamentManager';
+ }
+ function status(text,error=false){const e=id('welcomeStatus');e.textContent=text;e.classList.toggle('auth-error',error);}
+ function lock(value){busy=value;for(const e of root.querySelectorAll('button:not(#authHeaderThemeToggle),input,select'))e.disabled=value;}
+ function closeMenu(){id('scsTournamentSideMenu').classList.remove('is-open');id('scsTournamentSideMenu').setAttribute('aria-hidden','true');id('tournamentMenuOpen').setAttribute('aria-expanded','false');id('tournamentMenuShade').hidden=true;}
+ function showClubs(){const ctx=context(module);if(!ctx){screen('authWelcome');return;}++homeGeneration;showClubView(module,ctx,logout,route,route);screen('authSignedIn');}
+ async function home(){
+  const ctx=context(module);if(!ctx?.clubId){route();return;}
+  const generation=++homeGeneration,club=availableClubs(module).find(c=>c.id===ctx.clubId);
+  sport(club?.sport);id('tournamentClubName').textContent=club?.name||'SCS';closeMenu();screen('scsTournamentManager');
+  const status=id('scsTournamentDataStatus');status.textContent='Downloading club tournaments…';
+  for(const key of ['Live','Draft','Completed']){id('scsTournamentHome'+key+'List').replaceChildren();id('scsTournamentHome'+key+'Count').textContent='—';}
+  const current=()=>generation===homeGeneration&&context(module)?.accountId===ctx.accountId&&context(module)?.clubId===ctx.clubId;
+  try{const rows=await loadClubTournaments(ctx);if(!current())return;scsRefreshHomeLiveTournaments(rows);status.textContent='Club tournament list loaded. Tournament actions and live updates are pending extraction.';}
+  catch(error){if(!current())return;status.textContent=error.message+' ';const retry=node('button',null,'Retry download');retry.type='button';retry.onclick=home;status.append(retry);}
+ }
+ function route(){
+  const ctx=context(module),page=startupPage(module,ctx);
+  if(page==='login'){screen('authWelcome');return;}
+  if(page==='home'){void home();return;}
+  if(page==='clubs'){showClubs();return;}
+  showClubView(module,ctx,logout,()=>{},()=>{});screen('authSignedIn');
+ }
+ async function logout(){if(busy)return;++homeGeneration;closeMenu();lock(true);let message='';try{await signOut(module);}catch(error){message=error.message;}finally{tournamentRows.clear();clearClubView();lock(false);screen('authWelcome');status(message);}}
+ async function attempt(action,screenId){
+  if(busy)return;lock(true);id('loginError').hidden=true;
+  try{const ctx=await action();if(!ctx)throw Error('Sign-in could not be verified. Please retry.');route();}
+  catch(error){if(screenId==='authLogin'){id('loginError').hidden=false;id('loginError').textContent=error.message;}else status(error.message,true);}
+  finally{lock(false);}
+ }
+ async function boot(){
+  try{const response=await fetch('./auth.html?v=Rev3-010');if(!response.ok)throw Error('The sign-in interface could not load.');root.innerHTML=await response.text();root.removeAttribute('aria-busy');bindTheme();
+   root.querySelector('[data-scs-sport-brand]').textContent=module==='scoreboard'?'SCS Scoreboard':'SCS Tournaments';
+   for(const button of root.querySelectorAll('[data-provider]'))button.onclick=()=>attempt(()=>signInProvider(module,button.dataset.provider,message=>status(message)),'authWelcome');
+   id('openLogin').onclick=()=>{screen('authLogin');id('loginEmail').focus();};
+   id('backLogin').onclick=()=>{screen('authWelcome');status('');};
+   id('loginForm').onsubmit=e=>{e.preventDefault();const user=id('loginEmail').value,password=id('loginPassword').value;id('loginPassword').value='';void attempt(()=>signInPassword(module,user,password),'authLogin');};
+   id('tournamentMenuOpen').onclick=()=>{id('scsTournamentSideMenu').classList.add('is-open');id('scsTournamentSideMenu').setAttribute('aria-hidden','false');id('tournamentMenuOpen').setAttribute('aria-expanded','true');id('tournamentMenuShade').hidden=false;};
+   id('tournamentMenuClose').onclick=closeMenu;id('tournamentMenuShade').onclick=closeMenu;id('tournamentMenuHome').onclick=closeMenu;
+   id('tournamentMenuClubs').onclick=()=>{closeMenu();showClubs();};id('tournamentLogout').onclick=logout;
+   lock(true);try{await restore(module);route();}catch(error){screen('authWelcome');status(error.message,true);}finally{lock(false);}
+  }catch(error){root.textContent=error.message;root.removeAttribute('aria-busy');}
+ }
+ void boot();
+}
+if(typeof document!=='undefined'){bindTheme();registerShell();if(document.body.dataset.module)bootWorkspace();}

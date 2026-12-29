@@ -33,7 +33,7 @@
   </form>
 </div>
 <div id="authSignedIn" hidden>
-  <section id="joinClubPage" class="page" hidden aria-label="My Clubs">
+  <section id="joinClubPage" class="page" hidden aria-label="My Clubs"><button type="button" id="clubsBack" class="auth-back-btn" aria-label="Back to Tournament Home" hidden>‹</button>
     <div class="clubs-page-shell" style="padding:14px;">
       <section id="clubsAccountCard" class="clubs-account-card" aria-label="Account">
         <div class="clubs-account-avatar" id="clubsAccountAvatar">U</div>
@@ -66,3 +66,19 @@
     <p class="scs-scoreboard-app-status" role="status">Scoreboard extraction pending.</p>
   </section>
 </div>
+
+<div id="scsTournamentManager" data-scs-tournament-theme="default" class="scs-tmgr-overlay scs-tmgr-fullpage" hidden>
+  <section class="scs-tmgr-card scs-tmgr-simple" role="main" aria-label="Tournament Manager">
+    <div class="scs-tmgr-simple-bar">
+      <button type="button" class="scs-tmgr-menu-toggle" id="tournamentMenuOpen" aria-label="Open tournament menu" aria-controls="scsTournamentSideMenu" aria-expanded="false">☰</button>
+      <span class="scs-tmgr-simple-brand">Tournament Manager</span>
+      <button type="button" class="auth-app-tool" data-theme-toggle aria-label="Toggle theme">☀️</button>
+    </div>
+    <section id="scsTournamentHomeLive" class="scs-home-guide-links" aria-label="Tournaments"><details class="scs-home-status scs-home-status-live" open><summary><span>Live</span><span id="scsTournamentHomeLiveCount" class="scs-home-status-count">—</span></summary><div id="scsTournamentHomeLiveList" class="scs-tmgr-tournament-list" aria-live="polite"></div></details><details class="scs-home-status scs-home-status-draft"><summary><span>Draft</span><span id="scsTournamentHomeDraftCount" class="scs-home-status-count">—</span></summary><div id="scsTournamentHomeDraftList" class="scs-tmgr-tournament-list" aria-live="polite"></div></details><details class="scs-home-status scs-home-status-completed"><summary><span>Completed</span><span id="scsTournamentHomeCompletedCount" class="scs-home-status-count">—</span></summary><div id="scsTournamentHomeCompletedList" class="scs-tmgr-tournament-list" aria-live="polite"></div></details></section>
+<p id="scsTournamentDataStatus" role="status"></p></section>
+<div id="tournamentMenuShade" class="scs-tmgr-side-shade" hidden></div>
+<nav id="scsTournamentSideMenu" data-scs-tournament-theme="default" class="scs-tmgr-side-menu" aria-label="Tournament navigation" aria-hidden="true">
+<div class="scs-tmgr-side-top"><strong id="tournamentClubName" data-scs-active-club-name>SCS</strong><button type="button" id="tournamentMenuClose" aria-label="Close tournament menu">×</button></div>
+<button type="button" id="tournamentMenuHome"><span>⌂</span><span>Tournament Home</span></button>
+<button type="button" id="tournamentMenuClubs"><span>♙</span><span>My Clubs</span></button>
+<button type="button" id="tournamentLogout"><span>⇥</span><span>Logout</span></button></nav></div>
