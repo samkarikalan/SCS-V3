@@ -1,23 +1,7 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#17549b">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://scs-app-v2.karikalan-indo.workers.dev; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="scs-release" content="0.0.6">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./style.css?v=0.0.6">
-<title>SCS-V3</title>
-</head>
-<body>
-<header id="shell" class="app-header"></header>
-<main id="app" tabindex="-1"></main>
-<footer id="footer">SCS-V3 · 0.0.6</footer>
-<script type="module" src="./app.js?v=0.0.6"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#184c87"><meta name="scs-release" content="Rev3-20261229-V2Baseline-007"><meta name="color-scheme" content="light dark"><link rel="icon" href="./scs-icon-192.png"><link rel="stylesheet" href="./v3-launch.css?v=Rev3-20261229-V2Baseline-007"><title>SCS V3</title></head>
+<body><header><strong>SCS</strong><button id="theme" type="button" aria-label="Switch theme">☾</button></header><main><a href="./tournaments/"><strong>Tournament Manager</strong><span aria-hidden="true">›</span></a><a href="./scoreboard/"><strong>Scoreboard</strong><span aria-hidden="true">›</span></a></main><footer>Rev3-007</footer>
+<script>
+(function(){const key='scs-v3:shared:launcher-theme',button=document.getElementById('theme');let mode;try{mode=localStorage.getItem(key)}catch(_){}if(!['light','dark'].includes(mode))mode=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+function apply(){document.documentElement.dataset.theme=mode;button.textContent=mode==='dark'?'☀':'☾';button.setAttribute('aria-label','Switch to '+(mode==='dark'?'light':'dark')+' theme');}apply();button.onclick=function(){mode=mode==='dark'?'light':'dark';try{localStorage.setItem(key,mode)}catch(_){}apply();};})();
+</script></body></html>

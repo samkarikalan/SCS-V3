@@ -1,9 +1,0 @@
-{
-  "name": "scs-v3",
-  "version": "0.0.6",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test"
-  }
-}

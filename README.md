@@ -1,32 +1,16 @@
-# SCS-V3
+# SCS-V3 — Rev3-007
+Based on the approved SCS-V2 files at commit 86909c041edc11df003623f66007b654b7ce9a8f (Rev2-175). The V3 prototype through 0.0.6 is preserved on the prototype-0.0.6 branch.
 
-Sports Club Scheduler — independent tournament and scoreboard PWA.
+## Application scope
+- /tournaments/ : original V2 Tournament Manager HTML, CSS, and JavaScript.
+- /scoreboard/ : original V2 Scoreboard HTML, CSS, and JavaScript.
+- Root: two-workspace launcher only.
+- No standalone Practice Manager, badminton, or pickleball entry pages. Both sports supported within the retained workspaces.
+- No database migrations, Worker deployment, server changes, or new database.
 
-## Scope
-- Tournament Manager: setup and event operations.
-- Scoreboard: match scoring.
-- No Practice Manager or separate My Club module. Club selection and player registration may be shared within Tournament when needed.
+## Baseline isolation
+V3 browser storage keys use scs-v3 prefixes. Existing V2 localStorage and IndexedDB are left untouched. Service-worker cache names are scoped to the repository path; the cache list no longer includes the omitted practice entry pages.
+Existing V2 session API and Worker are reused. A real V3 login may replace an existing V2 login for the same account/module. Use a suitable test account.
 
-## Architecture
-- Lightweight mobile-first shell; route-specific modules loaded on demand.
-- One local state/data layer, one server communication layer, and one authoritative tournament engine as functionality is implemented.
-- Existing SCSDB-V2, SCSTDB-V2, and Worker V2 are the intended server services; no new server database or Worker has been created.
-- V2 remains operational and unchanged. V3 development starts disconnected from live tournament data.
-- No credentials or tokens in this repository.
-
-## Version 0.0.6
-Initial application shell with two routes, offline shell caching, and light/dark themes. The first launch follows the device appearance; a manual selection is saved locally. Server tournament data, match assignments and scoring are not yet connected.
-
-## Authentication (0.0.3)
-Existing Worker V2 Google/LINE handoff, existing-account password login, session check/logout, and club selection. Uses the existing module headers (tournaments or scoreboard), keeps separate V3 session keys, and retains the verified club snapshot in memory. No membership creation, tournament write or scoreboard operation is implemented. Server-side login may replace an existing session for the same module; test with an appropriate account. Guest scoreboard access is not yet implemented. No live credentials used in development.
-
-Run the mocked authentication regression test with `npm test` (no third-party packages required).
-
-## Tournament Home (0.0.4)
-Create local tournament drafts with name, sport and optional date. Drafts are isolated by authenticated account and selected club in the V3 IndexedDB store. They reopen by ID, have an empty event list, and are not published or synchronized to the server. Match management is not yet implemented.
-
-## Event setup (0.0.5)
-Create and edit local draft events with Singles/Doubles, Group, Knockout, or Group + Knockout. Separate one- or three-set rules for active stages. Badminton points/max are editable; pickleball uses the existing V2 target/win-by-two model. Events use UUIDs, unique names per tournament, and a single indexedDB transaction for each save. Draw generation and publication are pending.
-
-## Player registration (0.0.6)
-Read the V2 tournament roster directory and only the selected club's player roster. Select verified roster IDs, add singles individually or doubles in pairs, and preview bulk imports. Unmatched names are visibly pending local club registration and are never written to the shared club database. Enforce one unique player per event; another event may reuse that player. Local registration/removal uses the same atomic tournament draft transaction. Publication and reconciliation of pending players are not yet implemented.
+## Next stage
+The shared scripts and non-backup styles used by the retained pages have intentionally been preserved while checking dependencies. Do not delete them wholesale; remove verified unused HTML, JavaScript and CSS in controlled steps and test both themes and workflows. Browser and live authentication tests are not yet completed.
