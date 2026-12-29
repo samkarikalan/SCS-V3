@@ -271,7 +271,7 @@ export async function loadClubTournaments(ctx){
  })().finally(()=>tournamentFlights.delete(scope));
  tournamentFlights.set(scope,task);return task;
 }
-function scsRefreshHomeLiveTournaments(rows){
+function scsRefreshHomeLiveTournaments(rows,onOpen){
  const grouped={Live:[],Draft:[],Completed:[]};
  for(const row of scsGroupKnockoutTournamentRows(rows))grouped[scsMyTournamentCompleted(row)?'Completed':scsMyTournamentStarted(row)?'Live':'Draft'].push(row);
  for(const [label,items] of Object.entries(grouped)){
@@ -280,32 +280,100 @@ function scsRefreshHomeLiveTournaments(rows){
   for(const row of items){
    const tone=label.toLowerCase(),card=node('article','scs-tmgr-tournament-card '+row.format),top=node('header','scs-tm-card-top');
    top.append(node('small','scs-tm-card-format','TOURNAMENT'),node('span','scs-tm-status scs-tm-status-'+tone,label));
-   const body=node('div','scs-tmgr-tournament-open'),date=scsTournamentCardDate(row,label==='Completed');
+   const body=node('button','scs-tmgr-tournament-open'),date=scsTournamentCardDate(row,label==='Completed');
    const time=node('time','scs-tm-card-date',date.label);if(date.datetime)time.dateTime=date.datetime;
-   body.append(node('strong','scs-tm-card-title',row.title||row.state.title||'Tournament'),time);card.append(top,body);list.append(card);
+   body.type='button';body.onclick=()=>onOpen(row);body.append(node('strong','scs-tm-card-title',row.title||row.state.title||'Tournament'),time,node('span','scs-tm-card-action',label==='Completed'?'View results →':label==='Draft'?'Continue setup →':'Open Tournament →'));card.append(top,body);list.append(card);
   }
  }
 }
+/* V2 tournament/access contract — status and unlock only. No configuration or writes. */
+const accessGrants=new Map();
+const accessMeta=state=>Object.fromEntries(['id','_scsMainTournament','_scsClientTournamentId','_scsGroupEventId','_scsKoEventId','_scsCourtPoolEventId','_scsParentTournamentId','_scsKoMainId','_scsTeamMainId'].filter(k=>state[k]!=null).map(k=>[k,state[k]]));
+function accessDevice(){const key='scs-v3:extract:editor-device';try{let v=localStorage.getItem(key);if(!v){v=crypto.randomUUID();localStorage.setItem(key,v);}return 'browser:'+v;}catch{return 'browser:'+crypto.randomUUID();}}
+let editorDevice;
+function accessKey(ctx,row){return JSON.stringify([ctx.accountId,ctx.clubId,ctx.sessionToken,row.id]);}
+export async function tournamentAccess(ctx,row,action,password=''){
+ if(!ctx?.clubId||String(row?.club_id)!==ctx.clubId||!row?.id||row.state?._scsMainTournament!==true||!['status','unlock'].includes(action))throw Error('Invalid tournament access.');
+ const key=accessKey(ctx,row),previous=accessGrants.get(key);
+ if(previous&&previous.expires<=Date.now())accessGrants.delete(key);
+ const grant=accessGrants.get(key);
+ editorDevice ||= accessDevice();
+ const info=await post('tournaments','/tournament/access',{action,clubId:ctx.clubId,eventId:row.id,state:accessMeta(row.state),parent:'',device:editorDevice,userAccountId:ctx.accountId,sessionToken:ctx.sessionToken,accessToken:grant?.accessToken,password},15000);
+ if(!info.enabled)throw Error('Tournament password service is unavailable.');
+ if(action==='unlock'){
+  if(!info.accessToken||info.admin!==true||!(Number(info.ttlMs)>0))throw Error('Tournament admin access was not granted.');
+  accessGrants.set(key,{accessToken:info.accessToken,expires:Date.now()+Number(info.ttlMs)});
+  return {authorized:true,adminConfigured:true};
+ }
+ return {authorized:!!(grant&&info.authorized),adminConfigured:info.adminConfigured===true};
+}
+// Use only current master event metadata. Never list removed historical child events.
+export function tournamentEventRows(parent){
+ const state=parent.state||{},children=parent._scsLeagueRows||[];
+ const events=Array.isArray(state.events)?state.events:children.map(row=>({id:row.state?._scsClientTournamentId||row.id,title:row.title}));
+ return events.map(event=>{
+  const id=String(event.id||event._scsClientTournamentId||'');
+  const child=children.find(r=>String(r.state?._scsGroupEventId||r.state?._scsKoEventId||r.state?._scsClientTournamentId||r.id)===id);
+  return {id,title:event.title||event.name||child?.title||'Event',format:event.format||child?.state?._scsEventFormat||parent.format,status:child?scsMyTournamentDisplayStatus(child):'draft',available:!!child,updated_at:child?.updated_at};
+ });
+}
 function bootWorkspace(){
  const module=document.body.dataset.module,root=id('authOverlay');
- let busy=false,homeGeneration=0;
+ let busy=false,homeGeneration=0,activeTournament=null,entryGeneration=0;
  function screen(name){
-  for(const k of ['authWelcome','authLogin','authSignedIn','scsTournamentManager'])id(k).hidden=k!==name;
-  root.querySelector('.auth-app-header').hidden=name==='scsTournamentManager';
+  for(const k of ['authWelcome','authLogin','authSignedIn','scsTournamentManager','scsTournamentAccessChoice','scsTournamentOverview'])id(k).hidden=k!==name;
+  root.querySelector('.auth-app-header').hidden=['scsTournamentManager','scsTournamentAccessChoice','scsTournamentOverview'].includes(name);
  }
  function status(text,error=false){const e=id('welcomeStatus');e.textContent=text;e.classList.toggle('auth-error',error);}
- function lock(value){busy=value;for(const e of root.querySelectorAll('button:not(#authHeaderThemeToggle),input,select'))e.disabled=value;}
+ function lock(value){busy=value;for(const e of root.querySelectorAll('button:not(#authHeaderThemeToggle),input,select'))e.disabled=value||e.hasAttribute('data-pending');}
  function closeMenu(){id('scsTournamentSideMenu').classList.remove('is-open');id('scsTournamentSideMenu').setAttribute('aria-hidden','true');id('tournamentMenuOpen').setAttribute('aria-expanded','false');id('tournamentMenuShade').hidden=true;}
- function showClubs(){const ctx=context(module);if(!ctx){screen('authWelcome');return;}++homeGeneration;showClubView(module,ctx,logout,route,route);screen('authSignedIn');}
+ function showClubs(){const ctx=context(module);if(!ctx){screen('authWelcome');return;}++homeGeneration;++entryGeneration;activeTournament=null;showClubView(module,ctx,logout,route,route);screen('authSignedIn');}
  async function home(){
   const ctx=context(module);if(!ctx?.clubId){route();return;}
-  const generation=++homeGeneration,club=availableClubs(module).find(c=>c.id===ctx.clubId);
+  ++entryGeneration;activeTournament=null;const generation=++homeGeneration,club=availableClubs(module).find(c=>c.id===ctx.clubId);
   sport(club?.sport);id('tournamentClubName').textContent=club?.name||'SCS';closeMenu();screen('scsTournamentManager');
   const status=id('scsTournamentDataStatus');status.textContent='Downloading club tournaments…';
   for(const key of ['Live','Draft','Completed']){id('scsTournamentHome'+key+'List').replaceChildren();id('scsTournamentHome'+key+'Count').textContent='—';}
   const current=()=>generation===homeGeneration&&context(module)?.accountId===ctx.accountId&&context(module)?.clubId===ctx.clubId;
-  try{const rows=await loadClubTournaments(ctx);if(!current())return;scsRefreshHomeLiveTournaments(rows);status.textContent='Club tournament list loaded. Tournament actions and live updates are pending extraction.';}
+  try{const rows=await loadClubTournaments(ctx);if(!current())return;scsRefreshHomeLiveTournaments(rows,openTournament);status.textContent='Club tournament list loaded.';}
   catch(error){if(!current())return;status.textContent=error.message+' ';const retry=node('button',null,'Retry download');retry.type='button';retry.onclick=home;status.append(retry);}
+ }
+ function openTournament(row){
+  const ctx=context(module);if(!ctx||String(row.club_id)!==ctx.clubId||!row.state?._scsMainTournament)return;
+  ++entryGeneration;activeTournament=row;id('scsTournamentAccessChoice').querySelector('[data-entry-title]').textContent=row.title||row.state.title||'Tournament';
+  id('scsTournamentAccessChoice').querySelector('[data-entry-status]').textContent='';screen('scsTournamentAccessChoice');
+ }
+ function paintOverview(row){
+  const host=id('scsTournamentOverviewList');host.replaceChildren();
+  const heading=node('div','scs-tm-family-head');heading.append(node('h3',null,row.title||row.state.title||'Tournament'),node('p',null,'Events · View only'));host.append(heading);
+  const rows=tournamentEventRows(row);
+  if(!rows.length)host.append(node('div','scs-tmgr-empty','No events have been added yet.'));
+  for(const event of rows){
+   const card=node('article','scs-tmgr-tournament-card '+event.format),top=node('header','scs-tm-card-top');
+   top.append(node('small','scs-tm-card-format',String(event.format||'').toUpperCase()),node('span','scs-tm-status scs-tm-status-'+event.status,event.status==='live'?'Live':event.status==='completed'?'Completed':'Draft'));
+   const body=node('div','scs-tmgr-tournament-open');body.append(node('strong','scs-tm-card-title',event.title),node('span','scs-tm-card-date',event.available?scsTournamentCardDate(event,event.status==='completed').label:'Event not available'));card.append(top,body);host.append(card);
+  }
+  screen('scsTournamentOverview');
+ }
+ async function openOverview(){
+  const row=activeTournament,ctx=context(module),generation=entryGeneration;
+  if(!row||!ctx)return;
+  const button=id('scsTournamentAccessChoice').querySelector('[data-entry-overview]'),status=id('scsTournamentAccessChoice').querySelector('[data-entry-status]');
+  const current=()=>generation===entryGeneration&&activeTournament===row&&context(module)?.sessionToken===ctx.sessionToken&&context(module)?.clubId===ctx.clubId;
+  button.disabled=true;status.textContent='Checking tournament access…';
+  try{
+   const info=await tournamentAccess(ctx,row,'status');if(!current())return;
+   if(info.authorized){status.textContent='';paintOverview(row);return;}
+   if(!info.adminConfigured)throw Error('Set the tournament admin password in V2 before opening this overview.');
+   const dialog=id('scsTournamentPin'),input=id('tournamentPinValue'),form=id('tournamentPinForm'),pinStatus=id('tournamentPinStatus'),submit=form.querySelector('[type="submit"]');
+   input.value='';input.maxLength=4;input.minLength=4;input.pattern='[0-9]{4}';input.inputMode='numeric';input.placeholder='4-digit PIN';pinStatus.textContent='';id('tournamentPinLegacy').textContent='Use existing password';submit.disabled=false;
+   id('tournamentPinLegacy').onclick=()=>{const legacy=input.maxLength===4;input.value='';input.maxLength=legacy?64:4;input.minLength=legacy?0:4;input.pattern=legacy?'.*':'[0-9]{4}';input.inputMode=legacy?'text':'numeric';input.placeholder=legacy?'Existing password':'4-digit PIN';id('tournamentPinLegacy').textContent=legacy?'Use 4-digit PIN':'Use existing password';input.focus();};
+   id('tournamentPinCancel').onclick=()=>dialog.close();
+   dialog.onclose=()=>{input.value='';status.textContent='';button.disabled=false;};
+   form.onsubmit=async event=>{event.preventDefault();const password=input.value;input.value='';submit.disabled=true;pinStatus.textContent='Checking…';try{await tournamentAccess(ctx,row,'unlock',password);if(!dialog.open||!current())return;dialog.close();paintOverview(row);}catch(error){if(dialog.open)pinStatus.textContent=error.message;}finally{submit.disabled=false;}};
+   dialog.showModal();input.focus();status.textContent='';
+  }catch(error){if(current())status.textContent=error.message;}
+  finally{button.disabled=false;}
  }
  function route(){
   const ctx=context(module),page=startupPage(module,ctx);
@@ -314,7 +382,7 @@ function bootWorkspace(){
   if(page==='clubs'){showClubs();return;}
   showClubView(module,ctx,logout,()=>{},()=>{});screen('authSignedIn');
  }
- async function logout(){if(busy)return;++homeGeneration;closeMenu();lock(true);let message='';try{await signOut(module);}catch(error){message=error.message;}finally{tournamentRows.clear();clearClubView();lock(false);screen('authWelcome');status(message);}}
+ async function logout(){if(busy)return;++homeGeneration;++entryGeneration;activeTournament=null;closeMenu();lock(true);let message='';try{await signOut(module);}catch(error){message=error.message;}finally{tournamentRows.clear();accessGrants.clear();clearClubView();lock(false);screen('authWelcome');status(message);}}
  async function attempt(action,screenId){
   if(busy)return;lock(true);id('loginError').hidden=true;
   try{const ctx=await action();if(!ctx)throw Error('Sign-in could not be verified. Please retry.');route();}
@@ -322,7 +390,7 @@ function bootWorkspace(){
   finally{lock(false);}
  }
  async function boot(){
-  try{const response=await fetch('./auth.html?v=Rev3-010');if(!response.ok)throw Error('The sign-in interface could not load.');root.innerHTML=await response.text();root.removeAttribute('aria-busy');bindTheme();
+  try{const response=await fetch('./auth.html?v=Rev3-011');if(!response.ok)throw Error('The sign-in interface could not load.');root.innerHTML=await response.text();root.removeAttribute('aria-busy');bindTheme();
    root.querySelector('[data-scs-sport-brand]').textContent=module==='scoreboard'?'SCS Scoreboard':'SCS Tournaments';
    for(const button of root.querySelectorAll('[data-provider]'))button.onclick=()=>attempt(()=>signInProvider(module,button.dataset.provider,message=>status(message)),'authWelcome');
    id('openLogin').onclick=()=>{screen('authLogin');id('loginEmail').focus();};
@@ -331,6 +399,7 @@ function bootWorkspace(){
    id('tournamentMenuOpen').onclick=()=>{id('scsTournamentSideMenu').classList.add('is-open');id('scsTournamentSideMenu').setAttribute('aria-hidden','false');id('tournamentMenuOpen').setAttribute('aria-expanded','true');id('tournamentMenuShade').hidden=false;};
    id('tournamentMenuClose').onclick=closeMenu;id('tournamentMenuShade').onclick=closeMenu;id('tournamentMenuHome').onclick=closeMenu;
    id('tournamentMenuClubs').onclick=()=>{closeMenu();showClubs();};id('tournamentLogout').onclick=logout;
+ const entry=id('scsTournamentAccessChoice');entry.querySelector('[data-entry-cancel]').onclick=()=>void home();entry.querySelector('[data-entry-overview]').onclick=openOverview;entry.querySelector('form').onsubmit=e=>e.preventDefault();id('overviewBack').onclick=()=>{if(activeTournament)openTournament(activeTournament);else void home();};
    lock(true);try{await restore(module);route();}catch(error){screen('authWelcome');status(error.message,true);}finally{lock(false);}
   }catch(error){root.textContent=error.message;root.removeAttribute('aria-busy');}
  }

@@ -33,3 +33,19 @@ test('consolidated startup skips valid login and club; actual read is scoped and
  const ctx={accountId:'u',clubId:'club',sessionToken:'mock'};
  const [a,b]=await Promise.all([app.loadClubTournaments(ctx),app.loadClubTournaments(ctx)]);assert.equal(a[0].id,'t1');assert.deepEqual(a,b);await app.loadClubTournaments(ctx);assert.equal(calls,1);
 });
+
+test('tournament opening validates admin grant and never requests a password write',async()=>{
+ const app=await import('../app.js?entrytest');
+ globalThis.localStorage={getItem:()=>null,setItem:()=>{}};
+ const ctx={accountId:'u',clubId:'club',sessionToken:'mock'};
+ const row={id:'parent',club_id:'club',format:'knockout',state:{_scsMainTournament:true,_scsClientTournamentId:'client',events:[{id:'e1',title:'M1'},{id:'e2',title:'M2'}]},_scsLeagueRows:[{id:'child',state:{_scsClientTournamentId:'e1'},status:'live'},{id:'removed',state:{_scsClientTournamentId:'removed'},status:'live'}]};
+ const calls=[];globalThis.fetch=async(url,opts)=>{const data=JSON.parse(opts.body);calls.push(data);assert.ok(url.endsWith('/tournament/access'));assert.equal(data.clubId,'club');assert.equal(data.eventId,'parent');assert.ok(['status','unlock'].includes(data.action));return new Response(JSON.stringify(data.action==='status'?{enabled:true,adminConfigured:true,authorized:!!data.accessToken}:data.password==='1234'?{enabled:true,admin:true,accessToken:'test-grant',ttlMs:60000}:{enabled:true,admin:false,accessToken:'wrong',ttlMs:60000}),{status:200});};
+ assert.deepEqual(await app.tournamentAccess(ctx,row,'status'),{authorized:false,adminConfigured:true});
+ await assert.rejects(app.tournamentAccess(ctx,row,'unlock','1111'),/not granted/);
+ assert.deepEqual(await app.tournamentAccess(ctx,row,'unlock','1234'),{authorized:true,adminConfigured:true});
+ assert.equal((await app.tournamentAccess(ctx,row,'status')).authorized,true);
+ await assert.rejects(app.tournamentAccess(ctx,{...row,club_id:'other'},'status'),/Invalid/);
+ await assert.rejects(app.tournamentAccess(ctx,row,'set','1234'),/Invalid/);
+ assert.equal(calls.length,4);
+ assert.deepEqual(app.tournamentEventRows(row).map(x=>[x.id,x.status,x.available]),[['e1','live',true],['e2','draft',false]]);
+});
