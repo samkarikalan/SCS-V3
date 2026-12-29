@@ -1,4 +1,4 @@
-import * as auth from './auth.js?v=0.0.5';
+import * as auth from './auth.js?v=0.0.6';
 const notices=new Map();
 const labels={tournament:'tournaments',scoreboard:'scoreboard'};
 function panel(root,title){

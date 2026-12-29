@@ -1,5 +1,5 @@
-import {saveEventDraft} from './database.js?v=0.0.5';
-import {defaultRules,formatLabels,stages} from './event-model.js?v=0.0.5';
+import {saveEventDraft} from './database.js?v=0.0.6';
+import {defaultRules,formatLabels,stages} from './event-model.js?v=0.0.6';
 function element(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function select(name,choices,value){const e=element('select');e.name=name;e.required=true;for(const [v,t] of choices){const o=element('option',null,t);o.value=v;e.append(o);}e.value=String(value);return e;}
 function label(title,input){const l=element('label',null,title);l.append(input);return l;}
@@ -55,6 +55,7 @@ export function renderEventHome(root,tournament,event){
   settings.append(element('strong',null,stage==='group'?'Group':'Knockout'),element('p',null,r.matchSets+' set'+(r.matchSets===1?'':'s')+' · '+text));
  }
  const edit=element('a','action action-link secondary','Edit event settings');edit.href='#tournament/'+encodeURIComponent(tournament.id)+'/event/'+encodeURIComponent(event.id)+'/edit';settings.append(edit);
- const entries=element('section','panel tournament-panel');entries.append(element('h2',null,event.playersPerEntry===1?'Players':'Teams'),element('p',null,event.entries.length+' registered · Registration is the next development stage.'));
+ const entries=element('section','panel tournament-panel');entries.append(element('h2',null,event.playersPerEntry===1?'Players':'Teams'),element('p',null,event.entries.length+' registered'));
+ const register=element('a','action action-link primary','Player registration');register.href='#tournament/'+encodeURIComponent(tournament.id)+'/event/'+encodeURIComponent(event.id)+'/players';entries.append(register);
  root.replaceChildren(top,settings,entries);
 }

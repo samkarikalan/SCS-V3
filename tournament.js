@@ -1,5 +1,5 @@
-import {listTournaments,getTournament,saveNewTournament} from './database.js?v=0.0.5';
-import {formatLabels} from './event-model.js?v=0.0.5';
+import {listTournaments,getTournament,saveNewTournament} from './database.js?v=0.0.6';
+import {formatLabels} from './event-model.js?v=0.0.6';
 function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;}
 function section(){return node('section','panel tournament-panel');}
 function link(label,href,kind='primary'){const a=node('a','action action-link '+kind,label);a.href=href;return a;}
@@ -40,13 +40,16 @@ async function detail(root,context,id,sub,isCurrent){
   root.textContent='Opening tournament…';const record=await getTournament(context,id);if(!isCurrent())return;
   if(!record){errorPanel(root,'This local draft is not available for the selected club.');return;}
   if(sub.length){
-    const eventView=await import('./event-setup.js?v=0.0.5');if(!isCurrent())return;
+    const eventView=await import('./event-setup.js?v=0.0.6');if(!isCurrent())return;
     if(sub[0]==='new-event'&&sub.length===1){eventView.renderEventForm(root,context,record,null,isCurrent);return;}
     if(sub[0]==='event'&&sub[1]){
       const event=record.events.find(e=>e.id===sub[1]);
       if(!event){errorPanel(root,'Event not found.');return;}
       if(sub[2]==='edit')eventView.renderEventForm(root,context,record,event,isCurrent);
-      else eventView.renderEventHome(root,record,event);
+      else if(sub[2]==='players'){
+        const registration=await import('./registration.js?v=0.0.6');if(!isCurrent())return;
+        await registration.renderRegistration(root,context,record,event,isCurrent);
+      }else eventView.renderEventHome(root,record,event);
       return;
     }
     errorPanel(root,'Page not found.');return;

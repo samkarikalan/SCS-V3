@@ -14,7 +14,7 @@ Sports Club Scheduler — independent tournament and scoreboard PWA.
 - V2 remains operational and unchanged. V3 development starts disconnected from live tournament data.
 - No credentials or tokens in this repository.
 
-## Version 0.0.5
+## Version 0.0.6
 Initial application shell with two routes, offline shell caching, and light/dark themes. The first launch follows the device appearance; a manual selection is saved locally. Server tournament data, match assignments and scoring are not yet connected.
 
 ## Authentication (0.0.3)
@@ -26,4 +26,7 @@ Run the mocked authentication regression test with `npm test` (no third-party pa
 Create local tournament drafts with name, sport and optional date. Drafts are isolated by authenticated account and selected club in the V3 IndexedDB store. They reopen by ID, have an empty event list, and are not published or synchronized to the server. Match management is not yet implemented.
 
 ## Event setup (0.0.5)
-Create and edit local draft events with Singles/Doubles, Group, Knockout, or Group + Knockout. Separate one- or three-set rules for active stages. Badminton points/max are editable; pickleball uses the existing V2 target/win-by-two model. Events use UUIDs, unique names per tournament, and a single indexedDB transaction for each save. Players, draw generation and publication are pending.
+Create and edit local draft events with Singles/Doubles, Group, Knockout, or Group + Knockout. Separate one- or three-set rules for active stages. Badminton points/max are editable; pickleball uses the existing V2 target/win-by-two model. Events use UUIDs, unique names per tournament, and a single indexedDB transaction for each save. Draw generation and publication are pending.
+
+## Player registration (0.0.6)
+Read the V2 tournament roster directory and only the selected club's player roster. Select verified roster IDs, add singles individually or doubles in pairs, and preview bulk imports. Unmatched names are visibly pending local club registration and are never written to the shared club database. Enforce one unique player per event; another event may reuse that player. Local registration/removal uses the same atomic tournament draft transaction. Publication and reconciliation of pending players are not yet implemented.

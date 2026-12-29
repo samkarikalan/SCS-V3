@@ -1,10 +1,10 @@
-const VERSION = '0.0.5';
+const VERSION = '0.0.6';
 const shell = document.querySelector('#shell');
 const app = document.querySelector('#app');
 const routes = {
   home: {title:'SCS'},
-  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.5')},
-  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.5')}
+  tournament: {title:'Tournament Manager', load:()=>import('./tournament.js?v=0.0.6')},
+  scoreboard: {title:'Scoreboard', load:()=>import('./scoreboard.js?v=0.0.6')}
 };
 const themeKey = 'scs-v3-theme';
 const deviceTheme = window.matchMedia('(prefers-color-scheme: dark)');
@@ -39,8 +39,8 @@ function routeName() {
 }
 function header(key,view) {
   const nested=key==='tournament'&&!!view,parts=view.split('/');
-  const title=nested?(view==='new'?'Create tournament':parts[1]==='new-event'?'Create event':parts[1]==='event'?(parts[3]==='edit'?'Event settings':'Event'):'Tournament'):routes[key].title;
-  const back=nested?(parts[1]==='event'&&parts[3]==='edit'?'#tournament/'+parts.slice(0,3).map(encodeURIComponent).join('/'):parts.length>1?'#tournament/'+encodeURIComponent(parts[0]):'#tournament'):'#home';
+  const title=nested?(view==='new'?'Create tournament':parts[1]==='new-event'?'Create event':parts[1]==='event'?(parts[3]==='edit'?'Event settings':parts[3]==='players'?'Player registration':'Event'):'Tournament'):routes[key].title;
+  const back=nested?(parts[1]==='event'&&['edit','players'].includes(parts[3])?'#tournament/'+parts.slice(0,3).map(encodeURIComponent).join('/'):parts.length>1?'#tournament/'+encodeURIComponent(parts[0]):'#tournament'):'#home';
   shell.onkeydown = null;
   shell.innerHTML = key === 'home'
     ? '<div class="header-inner"><h1 class="header-title brand">SCS</h1><button class="header-action" id="theme-toggle" type="button"></button></div>'
@@ -66,7 +66,7 @@ async function render() {
   else {
     app.textContent='Loading…';
     try {
-      const access = await import('./access.js?v=0.0.5');
+      const access = await import('./access.js?v=0.0.6');
       if(request!==sequence)return;
       const rerender=()=>{if(request===sequence)render();};
       const context=await access.requireAccess(app,key,rerender,()=>request===sequence);

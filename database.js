@@ -1,4 +1,5 @@
-import {updateEventDraft} from './event-model.js?v=0.0.5';
+import {updateRegistration} from './registration-model.js?v=0.0.6';
+import {updateEventDraft} from './event-model.js?v=0.0.6';
 // Local tournament drafts only. This database is separate from V2 browser storage.
 const NAME='scs-v3-local',VERSION=1,STORE='tournaments';
 const sports=new Set(['badminton','pickleball']);
@@ -52,7 +53,7 @@ export async function saveNewTournament(context,input){
   return record;
 }
 
-export async function saveEventDraft(context,tournamentId,input,eventId=null){
+async function changeTournament(context,tournamentId,mutator){
  scope(context);const db=await open();
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);let result,problem;
@@ -64,9 +65,12 @@ export async function saveEventDraft(context,tournamentId,input,eventId=null){
    try{
     const parent=get.result;
     if(!belongsTo(parent,context))throw Error('Tournament is not available for the selected club.');
-    const updated=updateEventDraft(parent,input,{eventId});result=updated.event;
+    const updated=mutator(parent);result=updated.event;
     store.put(updated.tournament);
    }catch(error){problem=error;tx.abort();}
   };
  });
 }
+
+export function saveEventDraft(context,tournamentId,input,eventId=null){return changeTournament(context,tournamentId,parent=>updateEventDraft(parent,input,{eventId}));}
+export function saveRegistration(context,tournamentId,eventId,action){return changeTournament(context,tournamentId,parent=>updateRegistration(parent,eventId,action));}

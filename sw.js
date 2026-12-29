@@ -1,5 +1,5 @@
-const CACHE='scs-v3-shell-0.0.5';
-const SHELL=['./','./index.html','./style.css?v=0.0.5','./app.js?v=0.0.5','./tournament.js?v=0.0.5','./scoreboard.js?v=0.0.5','./api.js?v=0.0.5','./auth.js?v=0.0.5','./access.js?v=0.0.5','./database.js?v=0.0.5','./event-setup.js?v=0.0.5','./event-model.js?v=0.0.5','./manifest.webmanifest','./icon.svg'];
+const CACHE='scs-v3-shell-0.0.6';
+const SHELL=['./','./index.html','./style.css?v=0.0.6','./app.js?v=0.0.6','./tournament.js?v=0.0.6','./scoreboard.js?v=0.0.6','./api.js?v=0.0.6','./auth.js?v=0.0.6','./access.js?v=0.0.6','./database.js?v=0.0.6','./event-setup.js?v=0.0.6','./event-model.js?v=0.0.6','./registration-model.js?v=0.0.6','./registration.js?v=0.0.6','./roster.js?v=0.0.6','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('scs-v3-shell-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
